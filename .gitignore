@@ -39,3 +39,5 @@ dist/
 build/
 lexrag.egg-info/
 flow.excalidraw
+!.env.example
+.storage/
