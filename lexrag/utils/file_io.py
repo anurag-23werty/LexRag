@@ -7,7 +7,7 @@ from typing import Iterable, List
 from lexrag.logger.custom_logger import CustomLogger
 from lexrag.exceptions.custom_exception import DocumentPortalException
 
-SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".txt", ".pptx", ".md", ".csv", ".xlsx", ".xls", ".db", ".sqlite", ".sqlite3"}
+from lexrag.utils.documents_ops import SUPPORTED_EXTENSIONS
 
 # Local logger instance
 log = CustomLogger().get_logger(__name__)
@@ -28,7 +28,6 @@ def save_uploaded_files(uploaded_files: Iterable, target_dir: Path) -> List[Path
             # Clean file name (only alphanum, dash, underscore)
             safe_name = re.sub(r'[^a-zA-Z0-9_\-]', '_', Path(name).stem).lower()
             fname = f"{safe_name}_{uuid.uuid4().hex[:6]}{ext}"
-            fname = f"{uuid.uuid4().hex[:8]}{ext}"
             out = target_dir / fname
             with open(out, "wb") as f:
                 # Prefer underlying file buffer when available (e.g., Starlette UploadFile.file)

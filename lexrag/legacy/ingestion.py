@@ -82,18 +82,10 @@ class ChatIngestor:
 
             chunks = self._split(docs, chunk_size=chunk_size, chunk_overlap=chunk_overlap)
 
-            ## FAISS manager very very important class for the docchat
             fm = FaissManager(self.faiss_dir, self.model_loader)
-
-            texts = [c.page_content for c in chunks]
-            metas = [c.metadata for c in chunks]
-
-            try:
-                vs = fm.load_or_create(texts=texts, metadatas=metas)
-            except Exception:
-                vs = fm.load_or_create(texts=texts, metadatas=metas)
-
-            added = fm.add_documents(chunks)
+            fm.load_or_create()               # loads existing index, or None on first run
+            added = fm.add_documents(chunks)  # creates the index if needed, skips duplicates
+            vs = fm.vs
             log.info("FAISS index updated", added=added, index=str(self.faiss_dir))
 
             # Configure search parameters based on search type
@@ -112,8 +104,6 @@ class ChatIngestor:
             raise DocumentPortalException("Failed to build retriever", e) from e
 
 
-
-SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".txt"}
 
 # FAISS Manager (load-or-create)
 class FaissManager:
@@ -140,25 +130,20 @@ class FaissManager:
 
     @staticmethod
     def _fingerprint(text: str, md: Dict[str, Any]) -> str:
-        src = md.get("source") or md.get("file_path")
-        rid = md.get("row_id")
-        if src is not None:
-            return f"{src}::{'' if rid is None else rid}"
-        return hashlib.sha256(text.encode("utf-8")).hexdigest()
+        """Unique per chunk: source + page + content hash (v0 used only `source::`, so all chunks of a file collided)."""
+        src = md.get("source") or md.get("file_path") or ""
+        page = md.get("page", "")
+        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        return f"{src}::{page}::{digest}"
 
     def _save_meta(self):
         self.meta_path.write_text(json.dumps(self._meta, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-    def add_documents(self,docs: List[Document]):
-
-        if self.vs is None:
-            raise RuntimeError("Call load_or_create() before add_documents_idempotent().")
-
+    def add_documents(self, docs: List[Document]) -> int:
+        """Add only unseen chunks. Creates the index on first call."""
         new_docs: List[Document] = []
-
         for d in docs:
-
             key = self._fingerprint(d.page_content, d.metadata or {})
             if key in self._meta["rows"]:
                 continue
@@ -166,24 +151,20 @@ class FaissManager:
             new_docs.append(d)
 
         if new_docs:
-            self.vs.add_documents(new_docs)
+            if self.vs is None:
+                self.vs = FAISS.from_documents(new_docs, self.emb)
+            else:
+                self.vs.add_documents(new_docs)
             self.vs.save_local(str(self.index_dir))
             self._save_meta()
         return len(new_docs)
 
-    def load_or_create(self,texts:Optional[List[str]]=None, metadatas: Optional[List[dict]] = None):
-        ## if we running first time then it will not go in this block
+    def load_or_create(self) -> Optional[FAISS]:
+        """Load the index from disk if it exists; otherwise return None (add_documents creates it)."""
         if self._exists():
             self.vs = FAISS.load_local(
                 str(self.index_dir),
                 embeddings=self.emb,
-                allow_dangerous_deserialization=True,
+                allow_dangerous_deserialization=True,  # local files we wrote ourselves; removed in v1 (pgvector)
             )
-            return self.vs
-
-
-        if not texts:
-            raise DocumentPortalException("No existing FAISS index and no data to create one", sys)
-        self.vs = FAISS.from_texts(texts=texts, embedding=self.emb, metadatas=metadatas or [])
-        self.vs.save_local(str(self.index_dir))
         return self.vs

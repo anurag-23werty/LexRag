@@ -87,6 +87,7 @@ class ModelLoader:
                 model=model_name,
                 api_key=self.api_key_mgr.get("GROQ_API_KEY"), #type: ignore
                 temperature=temperature,
+                max_tokens=max_tokens,
             )
 
         # elif provider == "openai":
