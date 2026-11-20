@@ -4,8 +4,8 @@ import re
 import uuid
 from pathlib import Path
 from typing import Iterable, List
-from multi_doc_chat.logger.custom_logger import CustomLogger
-from multi_doc_chat.exceptions.custom_exception import DocumentPortalException
+from lexrag.logger.custom_logger import CustomLogger
+from lexrag.exceptions.custom_exception import DocumentPortalException
 
 SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".txt", ".pptx", ".md", ".csv", ".xlsx", ".xls", ".db", ".sqlite", ".sqlite3"}
 

@@ -37,5 +37,5 @@ logs/
 # Build/Dist
 dist/
 build/
-multi_doc_chat.egg-info/
+lexrag.egg-info/
 flow.excalidraw

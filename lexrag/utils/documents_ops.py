@@ -3,8 +3,8 @@ from pathlib import Path
 from typing import Iterable, List
 from langchain_core.documents import Document
 from langchain_community.document_loaders import PyPDFLoader, Docx2txtLoader, TextLoader
-from multi_doc_chat.logger.custom_logger import GLOBAL_LOGGER as log
-from multi_doc_chat.exceptions.custom_exception import DocumentPortalException
+from lexrag.logger.custom_logger import GLOBAL_LOGGER as log
+from lexrag.exceptions.custom_exception import DocumentPortalException
 
 
 SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".txt"}

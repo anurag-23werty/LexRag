@@ -4,14 +4,14 @@ from typing import Iterable, List, Optional, Dict, Any
 from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_community.vectorstores import FAISS
-from multi_doc_chat.utils.model_loader import ModelLoader
-from multi_doc_chat.logger.custom_logger import GLOBAL_LOGGER as log
-from multi_doc_chat.exceptions.custom_exception import DocumentPortalException
+from lexrag.utils.model_loader import ModelLoader
+from lexrag.logger.custom_logger import GLOBAL_LOGGER as log
+from lexrag.exceptions.custom_exception import DocumentPortalException
 import json
 import uuid
 from datetime import datetime
-from multi_doc_chat.utils.file_io import save_uploaded_files
-from multi_doc_chat.utils.documents_ops import load_documents
+from lexrag.utils.file_io import save_uploaded_files
+from lexrag.utils.documents_ops import load_documents
 import hashlib
 import sys
 

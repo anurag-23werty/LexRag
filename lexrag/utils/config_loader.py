@@ -6,7 +6,7 @@ def _project_root()->Path:
 def load_config(config_path:str | None = None)->dict:
     env_path = os.getenv("CONFIG_PATH")
     if config_path is None:
-        # _project_root() already points to the package root (multi_doc_chat)
+        # _project_root() already points to the package root (lexrag)
         config_path = env_path or str(_project_root() / "config" / "config.yaml")
 
     path = Path(config_path)

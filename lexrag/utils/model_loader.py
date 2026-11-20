@@ -2,11 +2,11 @@ import os
 import sys
 import json
 from dotenv import load_dotenv
-from multi_doc_chat.utils.config_loader import load_config
+from lexrag.utils.config_loader import load_config
 from langchain_mistralai import MistralAIEmbeddings
 from langchain_groq import ChatGroq
-from multi_doc_chat.logger.custom_logger import GLOBAL_LOGGER as log
-from multi_doc_chat.exceptions.custom_exception import DocumentPortalException
+from lexrag.logger.custom_logger import GLOBAL_LOGGER as log
+from lexrag.exceptions.custom_exception import DocumentPortalException
 
 class ApiKeyManager:
     REQUIRED_KEYS = ["GROQ_API_KEY","MISTRAL_API_KEY"]
