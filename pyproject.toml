@@ -1,11 +1,54 @@
 [project]
-name = "llmops"
+name = "lexrag"
 version = "0.1.0"
-description = "Add your description here"
+description = "Advanced, evaluated RAG over Indian law, with multimodal document support"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
-    "ipykernel>=7.3.0",
+    # LLM / RAG
+    "langchain-core>=1.0",
+    "langchain-community>=0.4",
     "langchain-text-splitters>=1.1.2",
+    "langchain-groq>=1.0",
+    "langchain-mistralai>=1.0",
+    "langgraph>=1.0",
+    "faiss-cpu>=1.9",            # legacy v0 store, removed once pgvector is in
+    # Parsing
+    "pypdf>=5.0",
+    "docx2txt>=0.8",
+    "pymupdf>=1.25",
+    # Backend / data
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "pydantic>=2.9",
+    "sqlalchemy>=2.0",
+    "psycopg[binary]>=3.2",
+    "pgvector>=0.3",
+    "supabase>=2.10",
+    # Utils
     "python-dotenv>=1.2.3",
+    "pyyaml>=6.0",
+    "structlog>=24.4",
+    "httpx>=0.27",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.8",
+    "ipykernel>=7.3.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["lexrag"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py313"
