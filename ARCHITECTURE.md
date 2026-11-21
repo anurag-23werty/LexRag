@@ -104,6 +104,9 @@
 | Config-driven pipeline | One YAML file per pipeline variant | The eval runner can sweep configs; ablations need no code changes |
 | Structured outputs | Pydantic models everywhere | Citations can be checked mechanically; invalid output is retried |
 | Images | Vision-LLM captions as the **primary** path, CLIP/SigLIP as an **experiment** | Captions beat CLIP on charts, diagrams and tables; the eval lab measures this |
+| Filtered vector search | pgvector ≥ 0.8 **iterative HNSW scan** (`hnsw.iterative_scan = relaxed_order`), re-sorted by exact distance | HNSW applies `WHERE` filters *after* collecting `ef_search` neighbours, so filtering by `index_version`/`act` silently returned 2 rows instead of k |
+| Keyword ranking | OR-ed terms, ranked by **coordination** (distinct query terms matched) then `ts_rank_cd` over a **field-weighted** tsvector (heading A > context prefix B > body D) | Plain `websearch_to_tsquery` ANDs every term and finds nothing for natural questions; weighting moved BNS 103 from rank 13 → 2 for "punishment for murder" |
+| Reranker | **FlashRank** `ms-marco-MiniLM-L-12-v2` (ONNX, 34MB, no PyTorch) by default; sentence-transformers cross-encoder as an optional backend | Fits free-tier hosting. Reads only 512 tokens per chunk, which favours short (parent-child) chunks; measured in the eval lab |
 | Object storage | **Supabase Storage** (private buckets + signed URLs) | Free tier, S3-compatible API, built-in access policies; keeps binary files out of Postgres and off the stateless API container |
 
 ---
@@ -623,7 +626,7 @@ LLmops/
 | VLM | Groq Llama 4 Scout (vision) / Mistral Pixtral / Qwen2.5-VL (Ollama) |
 | Text embeddings | `mistral-embed` (default), `bge-small-en-v1.5` (ablation) |
 | Image embeddings | SigLIP 2 / CLIP ViT-B/32 / jina-clip-v2 (experiment) |
-| Reranker | `BAAI/bge-reranker-v2-m3` (local) or Cohere / Jina rerank API |
+| Reranker | FlashRank `ms-marco-MiniLM-L-12-v2` (default, ONNX); `BAAI/bge-reranker-v2-m3` via sentence-transformers (optional) |
 | Parsing | docling, PyMuPDF |
 | Database | PostgreSQL 16 + pgvector (Neon in prod, Docker locally), SQLAlchemy |
 | Object storage | Supabase Storage (`supabase` Python SDK); local-disk store for dev/tests |
