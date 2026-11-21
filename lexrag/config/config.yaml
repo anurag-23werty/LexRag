@@ -26,3 +26,8 @@ llm:
     max_output_tokens: 4096      # gpt-oss reasons before answering; 2048 could run out before the JSON
     reasoning_effort: "low"      # gpt-oss: low | medium | high
 
+
+eval:
+  testset_version: "v1"
+  judge_model: "qwen/qwen3.8-27b"          # different family from the generator (gpt-oss) → less self-preference bias
+  synthetic_model: "openai/gpt-oss-120b"   # writes synthetic test questions (separate Groq quota)

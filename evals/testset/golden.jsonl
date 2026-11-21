@@ -1,0 +1,10 @@
+// Golden test questions, written by a human. One JSON object per line. Lines starting with // are ignored.
+// Find valid refs in refs_catalog.csv. Validate with: uv run python -m evals.testset stats
+// Target: 60 items → factual 20, comparison 10, unanswerable 15, conversational 10, multi_hop 5.
+// Copy an example below, remove the leading "// ", change the qid and the content.
+//
+// {"qid": "g-001", "qtype": "factual", "question": "What is the punishment for dowry death?", "reference_answer": "<1–3 sentences from the statute>", "relevant_refs": ["bns/section-80"]}
+// {"qid": "g-002", "qtype": "comparison", "question": "How is snatching different from theft?", "reference_answer": "...", "relevant_refs": ["bns/section-303", "bns/section-304"]}
+// {"qid": "g-003", "qtype": "unanswerable", "question": "What is the stamp duty on a property sale in Maharashtra?", "reference_answer": null, "relevant_refs": []}
+// {"qid": "g-004", "qtype": "conversational", "chat_history": [{"role": "user", "content": "What does Article 19 protect?"}, {"role": "assistant", "content": "Six freedoms of citizens, including speech and expression..."}], "question": "Can the State restrict the first one?", "standalone_question": "Can the State restrict freedom of speech and expression under Article 19?", "reference_answer": "...", "relevant_refs": ["constitution/article-19"]}
+// {"qid": "g-005", "qtype": "multi_hop", "question": "<needs two provisions to answer>", "reference_answer": "...", "relevant_refs": ["bnss/section-35", "bnss/section-36"]}

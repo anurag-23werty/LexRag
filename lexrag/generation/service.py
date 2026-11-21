@@ -42,6 +42,7 @@ class RAGResult:
     pipeline: str
     timings: dict[str, float] = field(default_factory=dict)
     generation: GenerationStats = field(default_factory=GenerationStats)
+    ranked: list[RetrievedChunk] = field(default_factory=list)   # retrieval rank order (for retrieval metrics)
 
 
 class RAGService:
@@ -81,4 +82,4 @@ class RAGService:
         timings["generate"] = time.perf_counter() - t
         timings["total"] = sum(v for k, v in timings.items() if not k.startswith("retrieval.")) + sum(
             self.retriever.last_timings.values())
-        return RAGResult(question, query, answer, context, self.retriever.config.name, timings, stats)
+        return RAGResult(question, query, answer, context, self.retriever.config.name, timings, stats, chunks)
