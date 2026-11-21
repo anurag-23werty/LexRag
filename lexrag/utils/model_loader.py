@@ -61,12 +61,15 @@ class ModelLoader:
         except Exception as e:
             log.error("Error loading embedding model", error=str(e))
             raise DocumentPortalException("Failed to load embedding model", sys)
-    def load_llm(self):
+    def load_llm(self, provider_key: str | None = None, model_name: str | None = None,
+                 temperature: float | None = None, max_tokens: int | None = None,
+                 reasoning_effort: str | None = None):
         """
-        Load and return the configured LLM model.
+        Load and return the configured LLM model. Arguments override config.yaml (used by pipeline
+        configs and by the eval judge, which must be a different model from the generator).
         """
         llm_block = self.config["llm"]
-        provider_key = os.getenv("LLM_PROVIDER", "groq")
+        provider_key = provider_key or os.getenv("LLM_PROVIDER", "groq")
 
         if provider_key not in llm_block:
             log.error("LLM provider not found in config", provider=provider_key)
@@ -74,20 +77,24 @@ class ModelLoader:
 
         llm_config = llm_block[provider_key]
         provider = llm_config.get("provider")
-        model_name = llm_config.get("model_name")
-        temperature = llm_config.get("temperature", 0.2)
-        max_tokens = llm_config.get("max_output_tokens", 2048)
+        model_name = model_name or llm_config.get("model_name")
+        temperature = llm_config.get("temperature", 0.2) if temperature is None else temperature
+        max_tokens = max_tokens or llm_config.get("max_output_tokens", 2048)
+        reasoning_effort = reasoning_effort or llm_config.get("reasoning_effort")
 
         log.info("Loading LLM", provider=provider, model=model_name)
 
         
 
         if provider == "groq":
+            extra = {"reasoning_effort": reasoning_effort} if reasoning_effort and "gpt-oss" in model_name else {}
             return ChatGroq(
                 model=model_name,
                 api_key=self.api_key_mgr.get("GROQ_API_KEY"), #type: ignore
                 temperature=temperature,
                 max_tokens=max_tokens,
+                max_retries=4,
+                **extra,
             )
 
         # elif provider == "openai":

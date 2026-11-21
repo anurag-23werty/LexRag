@@ -5,3 +5,4 @@ retrieval: {mode: dense, k: 20}
 post:      {mmr: {fetch_k: 20, lambda_mult: 0.5}, reorder: false}
 rerank:    {enabled: false}
 final_k: 5
+generation: {mode: legacy}   # v0 prompt: ≤3 sentences or "I don't know", no citations

@@ -1,4 +1,4 @@
 # Ladder step 1: change only the chunking strategy.
-extends: baseline
+extends: step0_grounded
 description: "+ structure-aware chunks (one per Article/Section)"
 chunking: {strategy: structure_aware}

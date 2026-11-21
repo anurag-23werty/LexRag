@@ -23,5 +23,6 @@ llm:
     provider: "groq"
     model_name: "openai/gpt-oss-20b"
     temperature: 0
-    max_output_tokens: 2048
+    max_output_tokens: 4096      # gpt-oss reasons before answering; 2048 could run out before the JSON
+    reasoning_effort: "low"      # gpt-oss: low | medium | high
 

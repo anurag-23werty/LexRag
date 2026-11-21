@@ -1,0 +1,146 @@
+"""Citation verification (ARCHITECTURE.md §6.1, VERIFY CITATIONS).
+
+Every quote the LLM gives must actually appear in the source it cites. We normalise both sides (case,
+whitespace, quote/dash styles), accept exact substrings, and fall back to fuzzy matching (rapidfuzz
+partial_ratio ≥ threshold) to tolerate small copying differences. Quotes with an ellipsis are checked
+piece by piece. Failing citations are dropped, and [n] markers left without support are removed.
+
+The citation's *reference* ("Section 103, BNS") is derived from the chunk, never taken from the LLM.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from rapidfuzz import fuzz
+
+from lexrag.model.models import Citation, LLMAnswer
+from lexrag.retrieval.types import RetrievedChunk
+
+ACT_SHORT = {"constitution": "Constitution", "bns": "BNS", "bnss": "BNSS", "bsa": "BSA"}
+_MARKER = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
+_HEADER = re.compile(r"(?m)^(Article|Section) (\d+[A-Z]*)\.")
+_ELLIPSIS = re.compile(r"\s*(?:\.\.\.|…)\s*")
+
+
+def normalise(s: str) -> str:
+    s = s.lower()
+    s = re.sub(r"[“”„\"‘’`´']", '"', s)
+    s = re.sub(r"[—–‐‑−]+|--+", "-", s)
+    s = re.sub(r"\s+", " ", s)
+    return s.strip().strip('"').strip()
+
+
+def quote_score(quote: str, source: str) -> float:
+    """0–100. 100 = exact substring after normalisation."""
+    src = normalise(source)
+    pieces = [normalise(p).strip(" .,;:") for p in _ELLIPSIS.split(quote)]
+    pieces = [p for p in pieces if p]
+    if not pieces:
+        return 0.0
+    scores = []
+    for piece in pieces:
+        scores.append(100.0 if piece in src else fuzz.partial_ratio(piece, src))
+    return min(scores)
+
+
+def label_for_ref(ref: str | None) -> str:
+    """'bns/section-103' → 'Section 103, BNS'; 'constitution/article-21a' → 'Article 21A, Constitution'."""
+    if not ref:
+        return "Uploaded document"
+    act, _, rest = ref.partition("/")
+    short = ACT_SHORT.get(act, act.upper())
+    if rest == "preamble":
+        return f"Preamble, {short}"
+    kind, _, number = rest.partition("-")
+    if kind == "schedule":
+        return f"{number.title()} Schedule, {short}"
+    return f"{kind.title()} {number.upper()}, {short}"
+
+
+def _segments(chunk: RetrievedChunk) -> list[tuple[str | None, str]]:
+    """Split a chunk at provision headers so a quote can be attributed to the right provision
+    (fixed/recursive chunks can span several sections)."""
+    refs = chunk.refs or [None]
+    matches = list(_HEADER.finditer(chunk.content))
+    if len(refs) <= 1 or not matches:
+        return [(refs[0], chunk.content)]
+    segs: list[tuple[str | None, str]] = []
+    if matches[0].start() > 0:
+        segs.append((refs[0], chunk.content[: matches[0].start()]))
+    for i, m in enumerate(matches):
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(chunk.content)
+        wanted = f"{m.group(1).lower()}-{m.group(2).lower()}"
+        ref = next((r for r in refs if r and r.endswith("/" + wanted)), refs[0])
+        segs.append((ref, chunk.content[m.start():end]))
+    return segs
+
+
+@dataclass
+class Verification:
+    citations: list[Citation]
+    answer: str
+    dropped: int
+    unsupported_markers: list[int]
+
+
+def verify(llm_answer: LLMAnswer, sources: list[RetrievedChunk], threshold: float = 90.0,
+           min_words: int = 3) -> Verification:
+    kept: list[Citation] = []
+    dropped = 0
+    for cit in llm_answer.citations:
+        if not 1 <= cit.source <= len(sources) or len(cit.quote.split()) < min_words:
+            dropped += 1
+            continue
+        chunk = sources[cit.source - 1]
+        best_ref, best = None, -1.0
+        for ref, seg in _segments(chunk):
+            score = quote_score(cit.quote, seg)
+            if score > best:
+                best_ref, best = ref, score
+        if best < threshold:
+            dropped += 1
+            continue
+        kept.append(Citation(marker=cit.source, chunk_id=chunk.id, act=chunk.act, reference=label_for_ref(best_ref),
+                             ref=best_ref, quote=cit.quote.strip(), match_score=round(best, 1)))
+
+    supported = {c.marker for c in kept}
+    unsupported: list[int] = []
+
+    def fix(m: re.Match) -> str:
+        nums = [int(n) for n in m.group(1).split(",")]
+        good = [n for n in nums if n in supported]
+        unsupported.extend(n for n in nums if n not in supported)
+        return f"[{', '.join(map(str, good))}]" if good else ""
+
+    answer = re.sub(r"\s+([.,;:])", r"\1", _MARKER.sub(fix, llm_answer.answer)).strip()
+    return Verification(kept, answer, dropped, sorted(set(unsupported)))
+
+
+def markers_in(text: str) -> set[int]:
+    return {int(n) for m in _MARKER.finditer(text) for n in m.group(1).split(",")}
+
+
+_SENTENCE = re.compile(r"[^.;!?\n]+(?:[.;!?]+|\n|$)")
+
+
+def insert_missing_markers(answer: str, citations: list[Citation]) -> tuple[str, int]:
+    """Safety net for models that return verified citations but forget the [n] markers in the text:
+    attach each unmarked citation to the answer sentence most similar to its quote."""
+    missing = sorted({c.marker for c in citations} - markers_in(answer))
+    if not missing:
+        return answer, 0
+    spans = [(m.start(), m.end()) for m in _SENTENCE.finditer(answer) if m.group(0).strip()]
+    if not spans:
+        return answer, 0
+    insert_at: dict[int, list[int]] = {}
+    for marker in missing:
+        quote = normalise(next(c.quote for c in citations if c.marker == marker))
+        best = max(spans, key=lambda s: fuzz.token_set_ratio(quote, normalise(answer[s[0]:s[1]])))
+        end = best[1]
+        while end > best[0] and answer[end - 1] in ".;!?\n ":
+            end -= 1
+        insert_at.setdefault(end, []).append(marker)
+    for pos in sorted(insert_at, reverse=True):
+        answer = answer[:pos] + f" [{', '.join(map(str, insert_at[pos]))}]" + answer[pos:]
+    return answer, len(missing)

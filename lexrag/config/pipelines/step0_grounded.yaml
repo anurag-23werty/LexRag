@@ -1,0 +1,4 @@
+# Ladder step 0: keep v0 retrieval, switch generation to structured, cited, verified answers.
+extends: baseline
+description: "+ grounded generation (structured output, verified citations)"
+generation: {mode: grounded}
