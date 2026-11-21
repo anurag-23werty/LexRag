@@ -1,0 +1,5 @@
+# Everything retrieval-side that is built so far. Query transforms, routing and CRAG join in Phase 5.
+extends: step5_parent_child
+description: "full retrieval stack"
+post: {reorder: true}
+final_k: 6

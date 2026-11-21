@@ -1,0 +1,4 @@
+# Ladder step 5: search small child chunks, hand the whole provision (parent) to the LLM.
+extends: step4_contextual
+description: "+ parent-child (small-to-big)"
+chunking: {strategy: parent_child}

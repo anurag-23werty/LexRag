@@ -1,0 +1,7 @@
+# v0 behaviour: recursive chunks (1000/200), dense retrieval, MMR (fetch 20, λ 0.5), top 5.
+description: "v0 baseline: recursive chunks + dense + MMR"
+chunking:  {strategy: recursive, contextual: none}
+retrieval: {mode: dense, k: 20}
+post:      {mmr: {fetch_k: 20, lambda_mult: 0.5}, reorder: false}
+rerank:    {enabled: false}
+final_k: 5

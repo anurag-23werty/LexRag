@@ -1,0 +1,5 @@
+# Ladder step 3: cross-encoder reranking replaces MMR as the final selection step.
+extends: step2_hybrid
+description: "+ cross-encoder rerank (replaces MMR)"
+post:   {mmr: null}
+rerank: {enabled: true, backend: flashrank, model: ms-marco-MiniLM-L-12-v2, candidates: 30}

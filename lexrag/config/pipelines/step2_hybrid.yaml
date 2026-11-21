@@ -1,0 +1,4 @@
+# Ladder step 2: add keyword search, fused with RRF.
+extends: step1_structure
+description: "+ hybrid retrieval (dense + keyword, RRF)"
+retrieval: {mode: hybrid, k: 30, rrf_k: 60}

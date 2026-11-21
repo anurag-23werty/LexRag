@@ -1,0 +1,4 @@
+# Side experiment for step 2: same as step 2 but dense only (isolates the effect of keyword search).
+extends: step2_hybrid
+description: "side: dense only (no keyword search)"
+retrieval: {mode: dense}

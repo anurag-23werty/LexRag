@@ -1,0 +1,4 @@
+# Ladder step 4: chunks carry a structural context prefix (act › part › chapter › provision).
+extends: step3_rerank
+description: "+ contextual prefixes (structural)"
+chunking: {contextual: structural}

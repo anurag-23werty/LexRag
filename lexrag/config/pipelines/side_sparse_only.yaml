@@ -1,0 +1,3 @@
+extends: step2_hybrid
+description: "side: keyword only (no dense)"
+retrieval: {mode: sparse}
