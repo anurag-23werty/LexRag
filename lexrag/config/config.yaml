@@ -9,6 +9,15 @@ retriever:
   fetch_k: 20  # Number of documents to fetch before MMR re-ranking (should be > top_k)
   lambda_mult: 0.5  # Diversity vs relevance (0=max diversity, 1=max relevance)
 
+ingestion:
+  version: "v1"            # bump when parsing/chunking changes, so old and new indexes can be compared
+  embed_batch_size: 64
+  chunking:                # defaults per strategy (see lexrag/ingestion/chunkers.py)
+    fixed:           {size: 1000, overlap: 200}
+    recursive:       {size: 1000, overlap: 200}   # v0 settings
+    structure_aware: {max_chars: 2500}
+    parent_child:    {child_size: 500, child_overlap: 100, parent_max_chars: 4000}
+
 llm:
   groq:
     provider: "groq"

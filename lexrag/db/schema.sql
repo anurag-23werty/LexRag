@@ -38,6 +38,9 @@ CREATE TABLE IF NOT EXISTS chunks (
   section_no     TEXT,
   page           INT,
   content_hash   TEXT NOT NULL,
+  refs           TEXT[] NOT NULL DEFAULT '{}',   -- provisions this chunk covers, e.g. {'bns/section-103'}
+  ordinal        INT,                          -- order within the act for this index_version
+  is_parent      BOOLEAN NOT NULL DEFAULT false,  -- parent_child: parents are context-only, never searched
   embedding      VECTOR(1024),
   clip_embedding VECTOR(768),
   tsv            TSVECTOR GENERATED ALWAYS AS
@@ -49,6 +52,25 @@ CREATE INDEX IF NOT EXISTS chunks_clip_hnsw      ON chunks USING hnsw (clip_embe
 CREATE INDEX IF NOT EXISTS chunks_tsv_gin        ON chunks USING gin (tsv);
 CREATE INDEX IF NOT EXISTS chunks_lookup         ON chunks (index_version, act, article_no);
 CREATE INDEX IF NOT EXISTS documents_session     ON documents (session_id);
+-- columns added after the first schema version (no-ops on fresh databases)
+ALTER TABLE chunks ADD COLUMN IF NOT EXISTS refs TEXT[] NOT NULL DEFAULT '{}';
+ALTER TABLE chunks ADD COLUMN IF NOT EXISTS ordinal INT;
+ALTER TABLE chunks ADD COLUMN IF NOT EXISTS is_parent BOOLEAN NOT NULL DEFAULT false;
+CREATE INDEX IF NOT EXISTS chunks_refs_gin       ON chunks USING gin (refs);
+
+-- Caches (re-indexing and eval re-runs never pay twice) -------------------
+CREATE TABLE IF NOT EXISTS embedding_cache (
+  key        TEXT PRIMARY KEY,                 -- sha256(model + text)
+  model      TEXT NOT NULL,
+  embedding  VECTOR(1024) NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS context_cache (
+  key        TEXT PRIMARY KEY,                 -- sha256(mode + model + chunk text + parent text)
+  prefix     TEXT NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT now()
+);
 
 -- App ------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS sessions (
