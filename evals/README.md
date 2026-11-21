@@ -27,11 +27,14 @@ empty for unanswerable). Conversational items add `chat_history` and a `standalo
 
 ```bash
 uv run python -m evals.testset load                       # validate + assign dev/test split + upsert
-uv run python -m evals.run --mode retrieval               # all pipelines × all questions, no LLM, seconds
-uv run python -m evals.run --mode full --split dev --pipelines baseline,step0_grounded,step3_rerank,full
+uv run python -m evals.run --mode retrieval               # all pipelines × all questions (LLM only for query transforms, cached)
+uv run python -m evals.run --mode full --split dev --pipelines baseline,step0_grounded,step3_rerank,step10_crag
 uv run python -m evals.report                             # markdown tables → evals/results/latest.md
 uv run python -m evals.judges.calibrate                   # label 30 answers, get Cohen's κ for the judge
 ```
 
-Answers and judge verdicts are cached in Postgres (`llm_cache`), keyed by everything that affects them.
+Retrieval mode runs query transforms (planner, multi-query, HyDE) but not CRAG; CRAG changes what the generator
+sees, so it is measured end to end (`crag_refused`, `crag_retried` are reported per question).
+
+Answers, judge verdicts and query transforms are cached in Postgres (`llm_cache`), keyed by everything that affects them.
 Re-runs only pay for what changed.

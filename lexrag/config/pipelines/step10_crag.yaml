@@ -1,0 +1,5 @@
+# Ladder step 10: corrective RAG. Grade retrieved passages; keep only relevant ones; if none, rewrite the
+# query and retry (max 2); still none → refuse without generating.
+extends: step9_router
+description: "+ CRAG (grade → rewrite → retry → refuse)"
+crag: {enabled: true, max_retries: 2, filter: true}

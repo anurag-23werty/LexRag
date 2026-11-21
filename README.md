@@ -2,7 +2,7 @@
 
 Advanced, evaluated RAG over Indian law (Constitution, BNS, BNSS, BSA), with multimodal support for uploaded documents. Every answer cites the exact Article or Section, and every pipeline technique is measured by a built-in eval lab.
 
-**Status:** Phase 3 complete (grounded generation with verified citations). See [ARCHITECTURE.md](ARCHITECTURE.md) for the full design and phase-wise plan.
+**Status:** Phase 5 complete: advanced RAG (query planning, multi-query, decomposition, corrective RAG in LangGraph) with an evaluated ablation ladder. See [ARCHITECTURE.md](ARCHITECTURE.md) for the full design and phase-wise plan.
 
 ## Quick start
 
@@ -35,6 +35,7 @@ Each run writes one **index version** per strategy (e.g. `structure_aware+ctx_st
 
 ```bash
 uv run python scripts/ask.py "What is the punishment for murder?"
+uv run python scripts/ask.py "What is the GST on cars?" --trace           # see routing, CRAG grades, refusal
 uv run python scripts/retrieve.py "right to life" --pipelines baseline,full   # compare retrieval only
 ```
 
@@ -59,8 +60,10 @@ lexrag/
   db/          schema.sql, SQLAlchemy session
   ingestion/   parsers, statute structure, chunkers, contextual prefixes, cached embeddings, indexer
   retrieval/   dense (pgvector), keyword (tsvector), RRF hybrid, reranker, MMR, parent expansion, YAML pipelines
+  query/       planner (route + act filter + decomposition), multi-query, HyDE, query engine
+  graph/       LangGraph state machine, corrective RAG (grade → rewrite → retry → refuse)
   generation/  grounded answers (structured output), citation verification, RAG service
-  config/pipelines/  baseline (v0) → step0…step5 → full: one technique per step
+  config/pipelines/  baseline (v0) → step0…step10 → full: one technique per step
   storage/     ObjectStore: local disk (dev) or Supabase Storage (prod)
   legacy/      v0 multi-document RAG prototype (FAISS + LCEL), kept as the eval baseline
   utils/ prompts/ model/ logger/ exceptions/
@@ -70,6 +73,7 @@ scripts/retrieve.py          compare retrieval across pipelines for one query
 scripts/ask.py               end-to-end answer with citations
 scripts/smoke_generation.py  12-question sanity check (10 in scope, 2 must be refused)
 scripts/cli_chat.py          interactive chat with the v0 pipeline
+evals/                test set, metrics, LLM judge + calibration, runner, report (see evals/README.md)
 tests/                pytest suite
 ```
 

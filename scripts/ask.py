@@ -18,6 +18,7 @@ def main() -> None:
     ap.add_argument("question")
     ap.add_argument("--pipeline", default="full")
     ap.add_argument("--show-sources", action="store_true")
+    ap.add_argument("--trace", action="store_true", help="show route, query variants and CRAG grades")
     ap.add_argument("--json", action="store_true", help="print the GroundedAnswer as JSON")
     args = ap.parse_args()
 
@@ -36,6 +37,12 @@ def main() -> None:
     g = result.generation
     print(f"\n{result.timings['total']:.1f}s total · {g.llm_calls} LLM call(s) · "
           f"{g.input_tokens} in / {g.output_tokens} out tokens")
+    q = result.query_stats
+    if q.calls or q.cache_hits:
+        print(f"query side: {q.calls} call(s), {q.cache_hits} cached · route={result.trace.get('route')} "
+              f"attempts={result.trace.get('attempts')}" + (" · refused by CRAG" if result.trace.get("refused_by") else ""))
+    if args.trace:
+        print("\nTrace:\n" + json.dumps(result.trace, indent=2, ensure_ascii=False, default=str))
     if args.show_sources:
         print("\nSources (prompt order):")
         for i, ch in enumerate(result.chunks, 1):

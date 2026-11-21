@@ -1,0 +1,4 @@
+# Ladder step 9: route (law / uploads / chitchat) and restrict search to an act the question names.
+extends: step8_decompose
+description: "+ router & act filter"
+router: {enabled: true}

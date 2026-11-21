@@ -31,3 +31,8 @@ eval:
   testset_version: "v1"
   judge_model: "qwen/qwen3.8-27b"          # different family from the generator (gpt-oss) → less self-preference bias
   synthetic_model: "openai/gpt-oss-120b"   # writes synthetic test questions (separate Groq quota)
+
+query_llm:                       # query transforms + CRAG grading (Phase 5)
+  model_name: "openai/gpt-oss-120b"   # own Groq free-tier quota, so transforms don't eat the generator's requests
+  max_output_tokens: 1024
+  reasoning_effort: "low"

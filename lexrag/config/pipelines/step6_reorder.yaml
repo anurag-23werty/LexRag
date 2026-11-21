@@ -1,0 +1,6 @@
+# Ladder step 6: long-context reordering (best chunks at the start and end of the prompt), 6 chunks.
+# This was `full` at the end of Phase 4: the complete retrieval-side stack.
+extends: step5_parent_child
+description: "+ long-context reorder"
+post: {reorder: true}
+final_k: 6

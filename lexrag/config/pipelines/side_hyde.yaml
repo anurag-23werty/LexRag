@@ -1,0 +1,5 @@
+# Side experiment: HyDE instead of multi-query. Dense search embeds a hypothetical statute passage; keyword
+# search keeps the real question.
+extends: step6_reorder
+description: "side: HyDE"
+query: {hyde: true}

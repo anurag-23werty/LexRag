@@ -1,0 +1,5 @@
+# Ladder step 8: multi-hop questions are split into 2-3 sub-questions, each retrieved separately; results
+# interleaved with the main retrieval so every hop gets a slot near the top.
+extends: step7_multi_query
+description: "+ decomposition"
+query: {decompose: true}

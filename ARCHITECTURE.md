@@ -110,6 +110,10 @@
 | Citation references | The LLM cites **source numbers**; the system derives "Section 103, BNS" from the chunk | The model cannot invent a section number. Multi-section chunks are split at headers so a quote is attributed to the right provision |
 | Missing citation markers | Verified citations whose `[n]` the model forgot are attached to the most similar answer sentence (`markers_inserted` is reported) | gpt-oss-20b often returned correct quotes but omitted markers; `grounded` stays strict (no dropped quote, no marker to unverified support) |
 | Context budget | Top-ranked sources up to 12k characters, applied before long-context reordering | Keeps prompts inside Groq free-tier tokens-per-minute limits; whole-provision parents are long |
+| Query planner | **One** structured call returns route, act filter and sub-questions | Three separate calls (router, filter, decomposition) would triple free-tier requests; each field is still switched on or off independently by the pipeline config |
+| Act filter guard | The planner's act filter applies **only if the question names an act** (IPC → bns, CrPC → bnss) | A wrong filter silently loses the answer; CRAG retries also drop the filter |
+| CRAG grading | **One** call grades all retrieved passages (truncated to 1,500 chars each); none relevant → rewrite in statutory terms → retry (max 2) → refuse *without* generating | Per-passage grading costs 6 requests per question; refusing before generation saves the generator call on out-of-scope questions |
+| Transform model | Query transforms and grading on `gpt-oss-120b`, generation on `gpt-oss-20b` | Separate Groq free-tier quotas; transforms are cached in `llm_cache` so eval re-runs and shared ablation steps cost nothing |
 | Object storage | **Supabase Storage** (private buckets + signed URLs) | Free tier, S3-compatible API, built-in access policies; keeps binary files out of Postgres and off the stateless API container |
 
 ---
@@ -280,20 +284,21 @@ class GroundedAnswer(BaseModel):
 | Stage | Technique | Config key | Status in v0 |
 |---|---|---|---|
 | Query | History-aware rewrite | `query.rewrite` | ✅ exists |
-| Query | Multi-query expansion | `query.multi_query` | new |
-| Query | HyDE (hypothetical answer embedding) | `query.hyde` | new |
-| Query | Decomposition (multi-hop) | `query.decompose` | new |
-| Query | Router + metadata filter extraction | `router.enabled` | new |
+| Query | Multi-query expansion | `query.multi_query: 3` | ✅ Phase 5 |
+| Query | HyDE (hypothetical answer embedding) | `query.hyde` | ✅ Phase 5 (side experiment) |
+| Query | Decomposition (multi-hop) | `query.decompose` | ✅ Phase 5 |
+| Query | Router + metadata filter extraction | `router.enabled` | ✅ Phase 5 |
 | Retrieve | Dense | `retrieval.mode=dense` | ✅ (FAISS → pgvector) |
-| Retrieve | Keyword (tsvector) | `retrieval.mode=sparse` | new |
-| Retrieve | Hybrid (RRF) | `retrieval.mode=hybrid` | new |
-| Retrieve | CLIP image search | `multimodal.clip` | new |
+| Retrieve | Keyword (tsvector) | `retrieval.mode=sparse` | ✅ Phase 2 |
+| Retrieve | Hybrid (RRF) | `retrieval.mode=hybrid` | ✅ Phase 2 |
+| Retrieve | CLIP image search | `multimodal.clip` | Phase 7 |
 | Post | MMR | `post.mmr` | ✅ exists |
-| Post | Cross-encoder rerank | `rerank.enabled` | new |
-| Post | Parent expansion | `chunking.parent_child` | new |
-| Post | Context compression | `post.compress` | new |
-| Control | Corrective RAG (grade + retry) | `crag.enabled` | new |
-| Generate | Structured output + citation check | always on | new |
+| Post | Cross-encoder rerank | `rerank.enabled` | ✅ Phase 2 |
+| Post | Parent expansion | `chunking.parent_child` | ✅ Phase 2 |
+| Post | Long-context reorder | `post.reorder` | ✅ Phase 2 |
+| Post | Context compression | `post.compress` | not built (CRAG filtering covers most of it) |
+| Control | Corrective RAG (grade + retry) | `crag.enabled` | ✅ Phase 5 |
+| Generate | Structured output + citation check | always on | ✅ Phase 3 |
 
 ---
 
@@ -317,20 +322,19 @@ llm:        {provider: groq, model: openai/gpt-oss-20b, temperature: 0}
 ```
 
 ```yaml
-# full.yaml (everything on)
-name: full
-chunking:   {strategy: structure_aware, parent_child: true}
-enrich:     {contextual: true}
-query:      {rewrite: true, multi_query: 3, hyde: false, decompose: true}
-router:     {enabled: true}
+# full.yaml, as built: each ladder step extends the previous one (merged view)
+chunking:   {strategy: parent_child, contextual: structural}
 retrieval:  {mode: hybrid, k: 30, rrf_k: 60}
-post:       {mmr: null, compress: false}
-rerank:     {enabled: true, model: BAAI/bge-reranker-v2-m3, top_n: 6}
-crag:       {enabled: true, max_retries: 2}
-multimodal: {captions: true, clip: false}
+rerank:     {enabled: true, backend: flashrank, model: ms-marco-MiniLM-L-12-v2, candidates: 30}
+post:       {mmr: null, reorder: true}
+query:      {multi_query: 3, decompose: true, hyde: false}
+router:     {enabled: true}
+crag:       {enabled: true, max_retries: 2, filter: true}
+generation: {mode: grounded, max_context_chars: 12000}
+final_k: 6
 ```
 
-**Ablation ladder** (each step adds one technique): `baseline → +structure_aware → +hybrid → +rerank → +contextual → +parent_child → +multi_query → +crag → full`. Plus side experiments: `hyde`, `bge_small_embeddings`, `clip_vs_captions`.
+**Ablation ladder** as built (each step adds one technique; configs use `extends:` so each file states only its change): `baseline → step0_grounded → step1_structure → step2_hybrid → step3_rerank → step4_contextual → step5_parent_child → step6_reorder → step7_multi_query → step8_decompose → step9_router → step10_crag → full`. Side experiments: `side_dense_only`, `side_sparse_only`, `side_hyde` (later: `bge_small_embeddings`, `clip_vs_captions`).
 
 ---
 
@@ -716,10 +720,10 @@ Estimates assume focused pair-work (you + Claude Code). **Phases 0–6 make up t
 
 ### Phase 5: Advanced RAG (Day 2, 14:00–17:00)
 **Tasks**
-- [ ] `router.py`: law / uploads / no-retrieval routing plus act-filter extraction (structured output).
-- [ ] `multi_query.py`, `hyde.py`, `decompose.py`.
-- [ ] `graph/rag_graph.py`: the LangGraph state machine with CRAG grade → rewrite → retry (max 2) → refuse.
-- [ ] Re-run the ablation for `+parent_child`, `+multi_query`, `+crag`, `full`, plus the `hyde` side experiment.
+- [x] `query/planner.py`: law / uploads / chitchat routing, act-filter extraction and decomposition in one structured call.
+- [x] `query/multi_query.py`, `query/hyde.py`, `query/engine.py` (multi-query RRF fusion, per-sub-question retrieval, interleaving).
+- [x] `graph/rag_graph.py`: the LangGraph state machine with CRAG grade → rewrite → retry (max 2) → refuse.
+- [x] Re-run the ablation for `+reorder`, `+multi_query`, `+decompose`, `+router`, `+crag`, plus the `hyde` side experiment.
 
 **Exit criteria:** the full ablation ladder is complete. Multi-hop and unanswerable breakdowns show where CRAG and decomposition help (or don't; report honestly).
 

@@ -28,8 +28,15 @@ from lexrag.retrieval.pipeline import list_pipelines, load_config_dict, load_pip
 from lexrag.utils.config_loader import load_config
 
 LADDER = ["baseline", "step0_grounded", "step1_structure", "step2_hybrid", "step3_rerank", "step4_contextual",
-          "step5_parent_child", "full"]
-FULL_DEFAULT = ["baseline", "step0_grounded", "step3_rerank", "full"]
+          "step5_parent_child", "step6_reorder", "step7_multi_query", "step8_decompose", "step9_router",
+          "step10_crag", "full"]
+FULL_DEFAULT = ["baseline", "step0_grounded", "step3_rerank", "step6_reorder", "step7_multi_query",
+                "step8_decompose", "step10_crag"]
+QUERY_PROMPTS = ["query_plan", "multi_query", "hyde", "crag_grade", "crag_rewrite", "chitchat"]
+
+
+def uses_query_side(config: dict) -> bool:
+    return any(config.get(k) for k in ("query", "router", "crag"))
 
 
 def git_sha() -> str:
@@ -80,6 +87,11 @@ class Runner:
 
         retriever = load_pipeline(name, embedder=self.embedder)
         self.embedder = retriever.embedder
+        engine = None
+        if self.mode == "retrieval" and uses_query_side(config):
+            from lexrag.query.engine import QueryEngine
+
+            engine = QueryEngine(retriever)
         service = None
         if self.mode == "full":
             from lexrag.generation.service import RAGService
@@ -90,7 +102,7 @@ class Runner:
         rows = []
         for n, (tid, item) in enumerate(items, 1):
             t0 = time.perf_counter()
-            row = self.evaluate(name, config, retriever, service, item)
+            row = self.evaluate(name, config, engine or retriever, service, item)
             row["latency"] = time.perf_counter() - t0
             rows.append(row)
             self.store(run_id, tid, row)
@@ -113,12 +125,19 @@ class Runner:
         answer = None
 
         if self.mode == "retrieval":
-            chunks = retriever.retrieve(item.retrieval_question)
+            if hasattr(retriever, "plan"):                       # QueryEngine: transforms + retrieval, no CRAG
+                chunks = retriever.retrieve(retriever.plan(item.retrieval_question))
+                metrics["llm_calls"] = retriever.stats.calls
+            else:
+                chunks = retriever.retrieve(item.retrieval_question)
             ranked = [{"id": c.id, "refs": c.refs} for c in chunks]
             metrics["retrieval_ms"] = sum(retriever.last_timings.values()) * 1000
         else:
             cached = self.cached_answer(config, service, item)
             ranked, answer = cached["ranked"], cached["answer"]
+            trace = cached.get("trace") or {}
+            metrics["crag_refused"] = float(trace.get("refused_by") == "crag")
+            metrics["crag_retried"] = float(trace.get("attempts", 1) > 1)
             metrics.update({"total_s": cached["timings"].get("total", 0.0),
                             "tokens_in": cached["tokens"]["in"], "tokens_out": cached["tokens"]["out"]})
             metrics.update(refusal_metrics(answer["answerable"], answerable))
@@ -136,8 +155,11 @@ class Runner:
         return {"qtype": item.qtype, "qid": item.qid, "ranked": ranked, "answer": answer, "metrics": metrics}
 
     def cached_answer(self, config: dict, service, item: TestItem) -> dict:
-        key = cache.make_key("answer", config, self.llm_settings, PROMPT_REGISTRY["grounded_qa"].pretty_repr(),
-                             item.question, [t.model_dump() for t in item.chat_history])
+        parts = ["answer", config, self.llm_settings, PROMPT_REGISTRY["grounded_qa"].pretty_repr(),
+                 item.question, [t.model_dump() for t in item.chat_history]]
+        if uses_query_side(config):     # only then: keeps Phase 4 cache keys valid
+            parts += [[PROMPT_REGISTRY[p].pretty_repr() for p in QUERY_PROMPTS], load_config().get("query_llm")]
+        key = cache.make_key(*parts)
         if (hit := cache.get(key)) is not None:
             return hit
         r = service.answer(item.question, history_messages(item) or None)
@@ -146,7 +168,9 @@ class Runner:
             "ranked": [{"id": c.id, "refs": c.refs} for c in r.ranked],
             "context": [{"id": c.id, "refs": c.refs, "content": c.content} for c in r.chunks],
             "retrieval_query": r.retrieval_query, "timings": r.timings,
-            "tokens": {"in": r.generation.input_tokens, "out": r.generation.output_tokens},
+            "tokens": {"in": r.generation.input_tokens + r.query_stats.input_tokens,
+                       "out": r.generation.output_tokens + r.query_stats.output_tokens},
+            "trace": r.trace,
         }
         cache.put(key, "answer", value)
         return value

@@ -117,26 +117,58 @@ class RetrievalPipeline:
 
     def retrieve(self, query: str, filters: Filters | None = None) -> list[RetrievedChunk]:
         """Ranked chunks, best first (rank order is what retrieval metrics score)."""
+        return self.retrieve_multi([query], filters)
+
+    def retrieve_multi(self, queries: list[str], filters: Filters | None = None, rerank_query: str | None = None,
+                       hyde_text: str | None = None, final_k: int | None = None) -> list[RetrievedChunk]:
+        """Search every query (dense ∥ keyword per query), fuse all lists with RRF, then rerank once against
+        `rerank_query` (default: the first query, i.e. the user's question).
+
+        hyde_text  replaces the first query's *dense* vector with the embedding of a hypothetical passage;
+                   keyword search still uses the real question.
+        """
         cfg, timings = self.config, {}
-        version = cfg.chunking.index_version
-        needs_vec = cfg.retrieval.mode in ("dense", "hybrid") or cfg.post.mmr is not None
+        rerank_query = rerank_query or queries[0]
+        use_dense = cfg.retrieval.mode in ("dense", "hybrid")
+        needs_vec = use_dense or cfg.post.mmr is not None
 
         t = time.perf_counter()
-        qvec = self.embedder.embed_query(query) if needs_vec else None
+        vecs: dict[str, list[float]] = {}
+        hyde_vec = None
+        if needs_vec:
+            texts = list(dict.fromkeys([*queries, rerank_query] + ([hyde_text] if hyde_text and use_dense else [])))
+            vecs = dict(zip(texts, self.embedder.embed(texts), strict=True))
+            hyde_vec = vecs.get(hyde_text) if hyde_text else None
         timings["embed"] = time.perf_counter() - t
 
         t = time.perf_counter()
-        lists: dict[str, list[RetrievedChunk]] = {}
-        if cfg.retrieval.mode in ("dense", "hybrid"):
-            lists["dense"] = dense_search(qvec, version, cfg.retrieval.k, filters)
-        if cfg.retrieval.mode in ("sparse", "hybrid"):
-            lists["sparse"] = sparse_search(query, version, cfg.retrieval.k, filters)
-        candidates = (rrf_fuse(lists, cfg.retrieval.rrf_k, cfg.retrieval.weights) if len(lists) > 1
-                      else next(iter(lists.values())))
+        per_query = [self._candidates(q, filters, hyde_vec if (i == 0 and hyde_vec) else vecs.get(q))
+                     for i, q in enumerate(queries)]
+        candidates = (per_query[0] if len(per_query) == 1 else
+                      rrf_fuse({f"q{i}": lst for i, lst in enumerate(per_query)}, cfg.retrieval.rrf_k))
         timings["retrieve"] = time.perf_counter() - t
 
+        result = self._finish(rerank_query, candidates, vecs.get(rerank_query), timings, final_k or cfg.final_k)
+        self.last_timings = timings
+        return result
+
+    def _candidates(self, query: str, filters: Filters | None, dense_vec) -> list[RetrievedChunk]:
+        cfg = self.config
+        version = cfg.chunking.index_version
+        lists: dict[str, list[RetrievedChunk]] = {}
+        if cfg.retrieval.mode in ("dense", "hybrid"):
+            lists["dense"] = dense_search(dense_vec, version, cfg.retrieval.k, filters)
+        if cfg.retrieval.mode in ("sparse", "hybrid"):
+            lists["sparse"] = sparse_search(query, version, cfg.retrieval.k, filters)
+        return (rrf_fuse(lists, cfg.retrieval.rrf_k, cfg.retrieval.weights) if len(lists) > 1
+                else next(iter(lists.values())))
+
+    def _finish(self, query: str, candidates: list[RetrievedChunk], qvec, timings: dict,
+                final_k: int) -> list[RetrievedChunk]:
+        """MMR → rerank → parent expansion → dedupe → top final_k."""
+        cfg = self.config
         # parent_child: several children can share a parent, so keep extra before expanding
-        keep = cfg.final_k * 3 if cfg.chunking.strategy == "parent_child" else cfg.final_k
+        keep = final_k * 3 if cfg.chunking.strategy == "parent_child" else final_k
 
         if cfg.post.mmr:
             t = time.perf_counter()
@@ -149,15 +181,13 @@ class RetrievalPipeline:
             t = time.perf_counter()
             candidates = rerank(query, candidates[: cfg.rerank.candidates], cfg.rerank.backend,
                                 cfg.rerank.model, top_n=keep)
-            timings["rerank"] = time.perf_counter() - t
+            timings["rerank"] = timings.get("rerank", 0.0) + time.perf_counter() - t
         else:
             candidates = candidates[:keep]
 
         if cfg.chunking.strategy == "parent_child":
             candidates = expand_parents(candidates)
-        result = dedupe(candidates)[: cfg.final_k]
-        self.last_timings = timings
-        return result
+        return dedupe(candidates)[:final_k]
 
     def context_order(self, chunks: list[RetrievedChunk]) -> list[RetrievedChunk]:
         """Order in which chunks are placed into the LLM prompt."""

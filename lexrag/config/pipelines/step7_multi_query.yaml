@@ -1,0 +1,5 @@
+# Ladder step 7: 3 LLM reformulations of the question, each searched (dense + keyword), all fused with RRF,
+# reranked once against the original question.
+extends: step6_reorder
+description: "+ multi-query (n=3)"
+query: {multi_query: 3}

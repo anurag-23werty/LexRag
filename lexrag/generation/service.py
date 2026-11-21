@@ -1,8 +1,10 @@
-"""End-to-end RAG: rewrite (if chat history) → retrieve → order context → generate → verify.
+"""End-to-end RAG, run as a LangGraph state machine (lexrag/graph/rag_graph.py):
+history rewrite → plan (route, act filter, decomposition) → multi-query / HyDE → retrieve → CRAG grade
+(→ rewrite → retry) → generate → verify citations. Techniques not enabled in the pipeline config are skipped.
 
     service = RAGService("full")
     result = service.answer("What is the punishment for murder?")
-    result.answer.citations
+    result.answer.citations, result.trace
 """
 from __future__ import annotations
 
@@ -13,9 +15,11 @@ from typing import Literal
 from langchain_core.messages import BaseMessage
 from pydantic import BaseModel
 
-from lexrag.generation.answer import GenerationStats, fit_budget, generate_grounded, generate_legacy
+from lexrag.generation.answer import GenerationStats
+from lexrag.graph.crag import CragCfg
 from lexrag.model.models import GroundedAnswer
-from lexrag.query.rewrite import rewrite_question
+from lexrag.query.engine import QueryEngine
+from lexrag.query.llm_call import CallStats
 from lexrag.retrieval.pipeline import RetrievalPipeline, load_pipeline
 from lexrag.retrieval.types import Filters, RetrievedChunk
 
@@ -43,15 +47,22 @@ class RAGResult:
     timings: dict[str, float] = field(default_factory=dict)
     generation: GenerationStats = field(default_factory=GenerationStats)
     ranked: list[RetrievedChunk] = field(default_factory=list)   # retrieval rank order (for retrieval metrics)
+    trace: dict = field(default_factory=dict)                    # route, queries, CRAG grades/rewrites
+    query_stats: CallStats = field(default_factory=CallStats)    # transform + grading calls
 
 
 class RAGService:
-    def __init__(self, pipeline: str | RetrievalPipeline, llm=None, embedder=None):
+    def __init__(self, pipeline: str | RetrievalPipeline, llm=None, embedder=None, query_llm=None):
         self.retriever = load_pipeline(pipeline, embedder=embedder) if isinstance(pipeline, str) else pipeline
         extra = self.retriever.config.model_extra or {}
         self.gen_cfg = GenerationCfg(**extra.get("generation", {}))
         self.llm_cfg = LLMCfg(**extra.get("llm", {}))
+        self.crag_cfg = CragCfg(**(extra.get("crag") or {}))
+        self.engine = QueryEngine(self.retriever, llm=query_llm)
         self._llm = llm
+        from lexrag.graph.rag_graph import build_graph
+
+        self.graph = build_graph(self)
 
     @property
     def llm(self):
@@ -63,23 +74,12 @@ class RAGService:
 
     def answer(self, question: str, chat_history: list[BaseMessage] | None = None,
                filters: Filters | None = None) -> RAGResult:
-        timings: dict[str, float] = {}
-
+        self.engine.stats = CallStats()
         t = time.perf_counter()
-        query = rewrite_question(self.llm, question, chat_history)
-        timings["rewrite"] = time.perf_counter() - t
-
-        chunks = self.retriever.retrieve(query, filters)
-        timings.update({f"retrieval.{k}": v for k, v in self.retriever.last_timings.items()})
-        context = self.retriever.context_order(fit_budget(chunks, self.gen_cfg.max_context_chars))
-
-        t = time.perf_counter()
-        if self.gen_cfg.mode == "legacy":
-            answer, stats = generate_legacy(self.llm, question, context, chat_history)
-        else:
-            answer, stats = generate_grounded(self.llm, question, context, chat_history,
-                                              self.gen_cfg.structured_method, self.gen_cfg.min_match)
-        timings["generate"] = time.perf_counter() - t
-        timings["total"] = sum(v for k, v in timings.items() if not k.startswith("retrieval.")) + sum(
-            self.retriever.last_timings.values())
-        return RAGResult(question, query, answer, context, self.retriever.config.name, timings, stats, chunks)
+        s = self.graph.invoke({"question": question, "chat_history": chat_history or [], "filters": filters})
+        timings = dict(s.get("timings") or {})
+        timings["total"] = time.perf_counter() - t
+        trace = {**s.get("trace", {}), "attempts": s.get("attempts", 0)}
+        return RAGResult(question, s["standalone"], s["answer"], s.get("context") or [], self.retriever.config.name,
+                         timings, s.get("stats") or GenerationStats(), s.get("ranked") or [], trace,
+                         self.engine.stats)
