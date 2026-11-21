@@ -43,11 +43,16 @@ def get_session() -> Iterator[Session]:
         session.close()
 
 
+MIGRATIONS_DIR = Path(__file__).with_name("migrations")
+
+
 def init_db() -> None:
-    """Apply schema.sql (idempotent)."""
-    sql = SCHEMA_PATH.read_text(encoding="utf-8")
+    """Apply schema.sql, then every migrations/*.sql in name order. All files are idempotent."""
+    files = [SCHEMA_PATH, *sorted(MIGRATIONS_DIR.glob("*.sql"))]
     with get_engine().begin() as conn:
-        conn.exec_driver_sql(sql)
+        raw = conn.connection.driver_connection  # psycopg: no params → '%' in SQL is not a placeholder
+        for f in files:
+            raw.execute(f.read_text(encoding="utf-8"))
 
 
 def ping() -> bool:
