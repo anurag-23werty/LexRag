@@ -120,6 +120,13 @@ def test_strict_engine_raises_instead_of_degrading():
     with pytest.raises(TransformError):
         QueryEngine(r, llm=Broken(), strict=True).plan("q")                     # evals: fail loudly
 
+    class Garbled(FakeLLM):
+        def with_structured_output(self, schema, method="json_schema", include_raw=False):
+            return RunnableLambda(lambda _: {"parsed": None, "raw": AIMessage(content="{"),
+                                             "parsing_error": "Failed to parse QueryPlan"})
+
+    assert QueryEngine(r, llm=Garbled(), strict=True).plan("q").sub_questions == []  # model failure: measured
+
 
 def test_decomposition_retrieves_each_sub_question():
     plan = QueryPlan(sub_questions=["arrest without warrant", "punishment for murder"])

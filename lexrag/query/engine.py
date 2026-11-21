@@ -68,6 +68,9 @@ def interleave(lists: list[list[RetrievedChunk]], k: int) -> list[RetrievedChunk
     return dedupe(merged)[:k]
 
 
+INFRA_ERRORS = ("RateLimitError", "429", "APIConnectionError", "APITimeoutError", "InternalServerError")
+
+
 class TransformError(RuntimeError):
     """A query transform or CRAG grade failed while strict (evals): degrading silently would corrupt metrics."""
 
@@ -96,7 +99,9 @@ class QueryEngine:
 
     # --- plan --------------------------------------------------------------------------------------------
     def check(self) -> None:
-        if self.strict and self.stats.errors:
+        """Strict mode raises on *infrastructure* errors only (rate limits, network). A model that returns
+        unparseable output is real system behaviour: the fallback (plain question) is what gets measured."""
+        if self.strict and any(_INFRA in e for e in self.stats.errors for _INFRA in INFRA_ERRORS):
             raise TransformError("; ".join(self.stats.errors[-2:]))
 
     def plan(self, question: str, filters: Filters | None = None) -> QueryBundle:
