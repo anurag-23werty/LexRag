@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -38,6 +39,10 @@ class QueryCfg(BaseModel):
 
 class RouterCfg(BaseModel):
     enabled: bool = False         # route (law / uploads / chitchat) + act filter
+    act_filter: Literal["soft", "hard", "off"] = "soft"
+    # soft: filtered and unfiltered results interleaved (a filter can promote, never lose, a provision);
+    # hard: filtered only. Hard lost "complaint for a BNS s.85 offence" (answer is in BNSS s.220).
+    chitchat_max_words: int = 8   # longer messages are never routed away from retrieval
 
 
 @dataclass
@@ -63,13 +68,18 @@ def interleave(lists: list[list[RetrievedChunk]], k: int) -> list[RetrievedChunk
     return dedupe(merged)[:k]
 
 
+class TransformError(RuntimeError):
+    """A query transform or CRAG grade failed while strict (evals): degrading silently would corrupt metrics."""
+
+
 class QueryEngine:
-    def __init__(self, retriever: RetrievalPipeline, llm=None):
+    def __init__(self, retriever: RetrievalPipeline, llm=None, strict: bool = False):
         self.retriever = retriever
         extra = retriever.config.model_extra or {}
         self.cfg = QueryCfg(**(extra.get("query") or {}))
         self.router = RouterCfg(**(extra.get("router") or {}))
         self._llm = llm
+        self.strict = strict      # serve: fall back to the plain question; evals: raise TransformError
         self.stats = CallStats()
         self.last_timings: dict[str, float] = {}
 
@@ -85,16 +95,28 @@ class QueryEngine:
         return self._llm
 
     # --- plan --------------------------------------------------------------------------------------------
+    def check(self) -> None:
+        if self.strict and self.stats.errors:
+            raise TransformError("; ".join(self.stats.errors[-2:]))
+
     def plan(self, question: str, filters: Filters | None = None) -> QueryBundle:
+        b = self._plan(question, filters)
+        self.check()
+        return b
+
+    def _plan(self, question: str, filters: Filters | None = None) -> QueryBundle:
         b = QueryBundle(question=question, filters=filters, queries=[question])
         t = time.perf_counter()
         if self.router.enabled or self.cfg.decompose:
             b.plan = plan_query(self.llm, question, self.stats)
             if self.router.enabled:
                 b.route = b.plan.route
+                if b.route == "chitchat" and len(question.split()) > self.router.chitchat_max_words:
+                    b.route = "law"                 # misrouting a legal question costs more than a wasted search
                 if b.route == "uploads" and not (filters and filters.session_id):
                     b.route = "law"                 # nothing uploaded in this session → statutes
-                if b.plan.acts and explicit_acts(question) and not (filters and filters.acts):
+                if (self.router.act_filter != "off" and b.plan.acts and explicit_acts(question)
+                        and not (filters and filters.acts)):
                     b.filters = Filters(acts=list(b.plan.acts), session_id=filters.session_id if filters else None)
             if self.cfg.decompose:
                 b.sub_questions = b.plan.sub_questions
@@ -115,12 +137,18 @@ class QueryEngine:
         r, timings = self.retriever, dict(self.last_timings)
         main = r.retrieve_multi(b.queries, b.filters, rerank_query=b.question, hyde_text=b.hyde_text)
         _add(timings, r.last_timings)
+        soft = bool(b.filters and b.filters.acts and self.router.act_filter == "soft")
+        if soft:                                    # filtered first, then the unfiltered search
+            unfiltered = Filters(session_id=b.filters.session_id) if b.filters.session_id else None
+            main = interleave([main, r.retrieve_multi(b.queries, unfiltered, rerank_query=b.question,
+                                                      hyde_text=b.hyde_text)], r.config.final_k)
+            _add(timings, r.last_timings)
         if not b.sub_questions:
             self.last_timings = timings
             return main
         lists = [main]
         for sq in b.sub_questions:
-            lists.append(r.retrieve_multi([sq], b.filters))
+            lists.append(r.retrieve_multi([sq], None if soft else b.filters))
             _add(timings, r.last_timings)
         self.last_timings = timings
         return interleave(lists, r.config.final_k)

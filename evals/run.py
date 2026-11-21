@@ -91,12 +91,13 @@ class Runner:
         if self.mode == "retrieval" and uses_query_side(config):
             from lexrag.query.engine import QueryEngine
 
-            engine = QueryEngine(retriever)
+            engine = QueryEngine(retriever, strict=True)
         service = None
         if self.mode == "full":
             from lexrag.generation.service import RAGService
 
             service = RAGService(retriever)
+            service.engine.strict = True   # a failed transform/grade aborts the run instead of skewing it
             service.llm.max_retries = 10   # ride out free-tier rate limits (SDK honours retry-after)
 
         rows = []

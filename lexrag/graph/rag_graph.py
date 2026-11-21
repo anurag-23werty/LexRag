@@ -75,6 +75,7 @@ def build_graph(svc):
         t = time.perf_counter()
         ranked = state["ranked"]
         keep = crag.grade(engine.llm, state["standalone"], ranked, cfg, engine.stats)
+        engine.check()                                     # strict (evals): a failed grade must not pass silently
         grades = state["trace"].get("grades", []) + [
             {"attempt": state["attempts"], "relevant": None if keep is None else [ranked[i].id for i in keep],
              "of": [c.id for c in ranked]}]
@@ -92,6 +93,7 @@ def build_graph(svc):
     def rewrite(state: RAGState) -> dict:
         t = time.perf_counter()
         q = crag.rewrite(engine.llm, state["standalone"], state["tried"], engine.stats)
+        engine.check()
         old = state["bundle"]
         # retry: rewritten query, no act filter (a wrong filter is a common cause of empty results), no
         # decomposition — a plain, broader search

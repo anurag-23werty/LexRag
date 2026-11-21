@@ -86,9 +86,39 @@ def test_interleave_round_robin_and_dedupe():
 
 def test_router_act_filter_only_when_question_names_an_act():
     plan = QueryPlan(route="law", acts=["bns"])
-    eng = QueryEngine(FakeRetriever([S103], router={"enabled": True}), llm=FakeLLM({"QueryPlan": plan}))
+    eng = QueryEngine(FakeRetriever([S103], router={"enabled": True, "act_filter": "hard"}),
+                      llm=FakeLLM({"QueryPlan": plan}))
     assert eng.plan("Punishment for murder under the BNS?").filters.acts == ["bns"]
     assert eng.plan("Punishment for murder?").filters is None      # planner guessed; question names no act
+
+
+def test_soft_act_filter_keeps_unfiltered_results():
+    plan = QueryPlan(route="law", acts=["bns"])
+    r = FakeRetriever(lambda q: [S103], router={"enabled": True})
+    r.results = lambda q: [S103] if len(r.seen) == 1 else [chunk(220, ref="bnss/section-220")]
+    eng = QueryEngine(r, llm=FakeLLM({"QueryPlan": plan}))
+    out = eng.retrieve(eng.plan("Who can complain about an offence under section 85 of the BNS?"))
+    assert [c.id for c in out] == [103, 220] and r.seen[0]["filters"].acts == ["bns"] and r.seen[1]["filters"] is None
+
+
+def test_long_question_never_routed_to_chitchat():
+    eng = QueryEngine(FakeRetriever([S103], router={"enabled": True}),
+                      llm=FakeLLM({"QueryPlan": QueryPlan(route="chitchat")}))
+    assert eng.plan("How does directing another person to apply the public key in a certificate work?").route == "law"
+    assert eng.plan("hello!").route == "chitchat"
+
+
+def test_strict_engine_raises_instead_of_degrading():
+    from lexrag.query.engine import TransformError
+
+    class Broken(FakeLLM):
+        def with_structured_output(self, schema, method="json_schema", include_raw=False):
+            return RunnableLambda(lambda _: (_ for _ in ()).throw(RuntimeError("429 tokens per day")))
+
+    r = FakeRetriever([S103], query={"decompose": True})
+    assert QueryEngine(r, llm=Broken()).plan("q").sub_questions == []          # serving: degrade
+    with pytest.raises(TransformError):
+        QueryEngine(r, llm=Broken(), strict=True).plan("q")                     # evals: fail loudly
 
 
 def test_decomposition_retrieves_each_sub_question():
