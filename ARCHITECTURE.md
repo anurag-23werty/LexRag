@@ -107,6 +107,9 @@
 | Filtered vector search | pgvector ≥ 0.8 **iterative HNSW scan** (`hnsw.iterative_scan = relaxed_order`), re-sorted by exact distance | HNSW applies `WHERE` filters *after* collecting `ef_search` neighbours, so filtering by `index_version`/`act` silently returned 2 rows instead of k |
 | Keyword ranking | OR-ed terms, ranked by **coordination** (distinct query terms matched) then `ts_rank_cd` over a **field-weighted** tsvector (heading A > context prefix B > body D) | Plain `websearch_to_tsquery` ANDs every term and finds nothing for natural questions; weighting moved BNS 103 from rank 13 → 2 for "punishment for murder" |
 | Reranker | **FlashRank** `ms-marco-MiniLM-L-12-v2` (ONNX, 34MB, no PyTorch) by default; sentence-transformers cross-encoder as an optional backend | Fits free-tier hosting. Reads only 512 tokens per chunk, which favours short (parent-child) chunks; measured in the eval lab |
+| Citation references | The LLM cites **source numbers**; the system derives "Section 103, BNS" from the chunk | The model cannot invent a section number. Multi-section chunks are split at headers so a quote is attributed to the right provision |
+| Missing citation markers | Verified citations whose `[n]` the model forgot are attached to the most similar answer sentence (`markers_inserted` is reported) | gpt-oss-20b often returned correct quotes but omitted markers; `grounded` stays strict (no dropped quote, no marker to unverified support) |
+| Context budget | Top-ranked sources up to 12k characters, applied before long-context reordering | Keeps prompts inside Groq free-tier tokens-per-minute limits; whole-provision parents are long |
 | Object storage | **Supabase Storage** (private buckets + signed URLs) | Free tier, S3-compatible API, built-in access policies; keeps binary files out of Postgres and off the stateless API container |
 
 ---
