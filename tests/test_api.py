@@ -1,0 +1,143 @@
+"""API tests: SSE chat, persistence, feedback, rate limits, uploads (validation, indexing, privacy), eval routes.
+Fake LLMs/retriever/embedder: no Groq or Mistral calls. Needs Postgres (skipped otherwise)."""
+import json
+import uuid
+
+import pytest
+from test_query import S103, FakeLLM, FakeRetriever, good_answer
+
+
+def _db_available() -> bool:
+    try:
+        from lexrag.db.session import ping
+
+        return ping()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+pytestmark = pytest.mark.skipif(not _db_available(), reason="Postgres not running (docker compose up -d)")
+
+
+@pytest.fixture
+def client(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from api import deps
+    from api.main import create_app
+    from lexrag.generation.service import RAGService
+    from lexrag.storage.local_store import LocalStore
+
+    monkeypatch.setenv("LEXRAG_QUERY_CACHE", "0")
+    deps._services.clear()
+    deps.limiter.reset()
+
+    def fake_service(pipeline):
+        gen = FakeLLM({"LLMAnswer": [good_answer() for _ in range(20)]})
+        return RAGService(FakeRetriever([S103]), llm=gen, query_llm=FakeLLM())
+
+    monkeypatch.setattr("api.routes.chat.get_service", fake_service)
+    store = LocalStore(tmp_path)
+    monkeypatch.setattr("api.routes.uploads.get_store", lambda: store)
+    monkeypatch.setattr("api.routes.uploads.index_upload", lambda *a, **k: None)   # indexing tested below
+    with TestClient(create_app()) as c:
+        c.store = store
+        yield c
+
+
+def sid() -> str:
+    return "test_" + uuid.uuid4().hex[:12]
+
+
+def events(resp) -> list[tuple[str, dict]]:
+    out = []
+    for frame in resp.text.strip().split("\n\n"):
+        lines = dict(line.split(": ", 1) for line in frame.splitlines())
+        out.append((lines["event"], json.loads(lines["data"])))
+    return out
+
+
+def test_health_and_config(client):
+    assert client.get("/api/health").json()["db"] is True
+    cfg = client.get("/api/config").json()
+    assert cfg["default_pipeline"] in [p["name"] for p in cfg["pipelines"]]
+
+
+def test_chat_streams_stages_then_answer_and_persists(client):
+    s = sid()
+    r = client.post("/api/chat", json={"session_id": s, "message": "punishment for murder?"})
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")
+    ev = events(r)
+    assert [e for e, _ in ev][-1] == "answer"
+    assert {d["node"] for e, d in ev if e == "stage"} >= {"plan", "retrieve", "generate"}
+    ans = ev[-1][1]
+    assert ans["answer"]["grounded"] and ans["sources"][0]["label"] == "Section 103, BNS"
+    assert ans["answer"]["citations"][0]["marker"] == 1
+
+    from lexrag.db import repo
+
+    hist = repo.history(s)
+    assert [m.type for m in hist] == ["human", "ai"]
+    assert client.post("/api/feedback", json={"message_id": ans["message_id"], "rating": 1}).status_code == 204
+    assert client.post("/api/feedback", json={"message_id": 10**9, "rating": 1}).status_code == 404
+
+
+def test_chat_validates_session_and_pipeline(client):
+    assert client.post("/api/chat", json={"session_id": "x", "message": "hi"}).status_code == 422
+    assert client.post("/api/chat", json={"session_id": sid(), "message": "hi", "pipeline": "nope"}).status_code == 422
+
+
+def test_rate_limit_per_session(client, monkeypatch):
+    from api.deps import get_settings
+
+    monkeypatch.setattr(get_settings(), "session_limit", (2, 600))
+    s = sid()
+    codes = [client.post("/api/chat", json={"session_id": s, "message": "q"}).status_code for _ in range(3)]
+    assert codes == [200, 200, 429]
+
+
+def test_upload_validation(client):
+    s = sid()
+    bad = client.post("/api/upload", data={"session_id": s}, files={"files": ("x.exe", b"MZ...", "application/octet-stream")})
+    assert bad.status_code == 422
+    fake_pdf = client.post("/api/upload", data={"session_id": s}, files={"files": ("x.pdf", b"not a pdf", "application/pdf")})
+    assert fake_pdf.status_code == 422
+    ok = client.post("/api/upload", data={"session_id": s}, files={"files": ("notes.txt", b"Some notes " * 20, "text/plain")})
+    assert ok.status_code == 202 and ok.json()["accepted"][0]["document_id"]
+    docs = client.get("/api/uploads", params={"session_id": s}).json()["documents"]
+    assert docs[0]["title"] == "notes.txt" and docs[0]["status"] == "indexing"
+
+
+def test_upload_indexing_and_privacy(client):
+    from lexrag.ingestion import uploads
+
+    class FakeEmbedder:
+        def embed(self, texts):
+            return [[0.001 * (i + 1)] * 1024 for i in range(len(texts))]
+
+    s, other = sid(), sid()
+    text = ("Clause 4. The tenant shall pay rent on the fifth day of each month. " * 30).encode()
+    doc_id = uploads.accept(s, "lease.txt", text, client.store)
+    uploads.index(doc_id, client.store, ["test_upload@v0"], embedder=FakeEmbedder())
+
+    from sqlalchemy import text as sql
+
+    from lexrag.db import repo
+    from lexrag.db.session import get_engine
+
+    doc = repo.get_document(doc_id)
+    assert doc["status"] == "ready" and doc["n_chunks"] >= 2
+    with get_engine().connect() as conn:
+        chunk_id = conn.execute(sql("SELECT id FROM chunks WHERE document_id = :d LIMIT 1"), {"d": doc_id}).scalar_one()
+    assert client.get(f"/api/chunks/{chunk_id}", params={"session_id": s}).status_code == 200
+    assert client.get(f"/api/chunks/{chunk_id}", params={"session_id": other}).status_code == 404   # private
+    assert client.get(f"/api/chunks/{chunk_id}").status_code == 404
+    with get_engine().begin() as conn:
+        conn.execute(sql("DELETE FROM documents WHERE id = :d"), {"d": doc_id})
+
+
+def test_eval_routes(client):
+    assert "runs" in client.get("/api/eval/runs").json()
+    lad = client.get("/api/eval/ladder", params={"mode": "retrieval"}).json()
+    assert lad["mode"] == "retrieval" and isinstance(lad["rows"], list)
+    assert client.get("/api/eval/runs/999999999").status_code == 404

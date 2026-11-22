@@ -1,0 +1,22 @@
+name: cleanup-uploads
+on:
+  schedule:
+    - cron: "17 * * * *"        # hourly
+  workflow_dispatch:
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: ${{ secrets.EVAL_DATABASE_URL }}
+      STORAGE_BACKEND: supabase
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.DATABASE_URL != ''
+      - uses: astral-sh/setup-uv@v6
+        if: env.DATABASE_URL != ''
+        with: {version: "0.11.26", enable-cache: true}
+      - if: env.DATABASE_URL != ''
+        run: uv sync --frozen --no-dev && uv run python scripts/cleanup_uploads.py --max-age-hours 24

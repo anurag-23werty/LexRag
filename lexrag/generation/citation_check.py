@@ -49,6 +49,8 @@ def label_for_ref(ref: str | None) -> str:
     if not ref:
         return "Uploaded document"
     act, _, rest = ref.partition("/")
+    if act == "upload":                                   # 'upload/page-3' → 'Page 3, uploaded document'
+        return f"Page {rest.partition('-')[2]}, uploaded document"
     short = ACT_SHORT.get(act, act.upper())
     if rest == "preamble":
         return f"Preamble, {short}"

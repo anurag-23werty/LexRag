@@ -1,0 +1,54 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env: {POSTGRES_USER: lexrag, POSTGRES_PASSWORD: lexrag, POSTGRES_DB: lexrag}
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U lexrag" --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgresql+psycopg://lexrag:lexrag@localhost:5432/lexrag
+      STORAGE_BACKEND: local
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with: {version: "0.11.26", enable-cache: true}
+      - run: uv sync --frozen
+      - name: lint
+        run: uv run ruff check api evals tests lexrag/query lexrag/graph lexrag/generation lexrag/retrieval lexrag/db lexrag/ingestion/uploads.py
+      - name: init schema
+        run: uv run python -c "from lexrag.db.session import init_db; init_db()"
+      - name: tests
+        run: uv run pytest -q
+
+  # Retrieval regression gate against the indexed corpus (Neon). Runs only when the secrets are configured.
+  eval-gate:
+    runs-on: ubuntu-latest
+    needs: test
+    env:
+      DATABASE_URL: ${{ secrets.EVAL_DATABASE_URL }}
+      MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.DATABASE_URL != ''
+      - uses: astral-sh/setup-uv@v6
+        if: env.DATABASE_URL != ''
+        with: {version: "0.11.26", enable-cache: true}
+      - uses: actions/cache@v4
+        if: env.DATABASE_URL != ''
+        with: {path: .cache/flashrank, key: flashrank-ms-marco-MiniLM-L-12-v2}
+      - name: retrieval gate (dev split)
+        if: env.DATABASE_URL != ''
+        run: uv sync --frozen --no-dev && uv run python -m evals.gate
+      - name: skipped
+        if: env.DATABASE_URL == ''
+        run: echo "EVAL_DATABASE_URL secret not set; gate skipped"

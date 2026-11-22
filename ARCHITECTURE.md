@@ -442,9 +442,13 @@ Binary files never go into Postgres. Postgres stores only the **object key** (`d
 
 ## 9. API
 
+All routes are served under `/api` (the SPA is at `/`). Answers are structured and verified after generation,
+so the stream carries pipeline progress rather than raw tokens: streaming half an answer could show claims that
+citation verification later removes.
+
 | Method | Path | Body / query | Returns |
 |---|---|---|---|
-| POST | `/chat` | `{session_id, message, pipeline?="full", scope?="law"\|"uploads"}` | SSE stream of tokens, then a final `GroundedAnswer` event |
+| POST | `/chat` | `{session_id, message, pipeline?, scope?="law"\|"uploads"}` | SSE: one `stage` event per graph node (route, retrieved provisions, CRAG grades), then an `answer` event (`GroundedAnswer` + sources + trace) |
 | POST | `/upload` | multipart files | `{document_ids, chunks, images}`, indexed in the background |
 | GET | `/documents/{id}/chunks/{chunk_id}` | | chunk text + metadata (for citation popovers) |
 | GET | `/images/{id}` | | 307 redirect to a 5-minute signed Supabase Storage URL |
@@ -729,12 +733,12 @@ Estimates assume focused pair-work (you + Claude Code). **Phases 0–6 make up t
 
 ### Phase 6: API, UI, deploy (Day 2, 17:00–21:00)
 **Tasks**
-- [ ] FastAPI: `/chat` (SSE), `/upload` (background indexing), `/feedback`, `/eval/*`, `/health`, `/stats`. Rate limiting.
-- [ ] Frontend: Chat (citation popovers, pipeline toggle, 👍/👎), Upload, Eval Lab.
-- [ ] Multi-stage Dockerfile. Deploy to Render with Neon and Supabase Storage. Upload statute PDFs to the `corpus` bucket and index the corpus into Neon.
-- [ ] `cleanup.yml`: hourly job deleting expired uploads (§8.1).
-- [ ] `ci.yml`: ruff + pytest + 30-question smoke eval with a regression gate.
-- [ ] README: pitch, live link, demo GIF, architecture diagram, ablation table, how to run.
+- [x] FastAPI (`api/`): `/api/chat` (SSE: pipeline stages, then the verified answer), `/api/upload` (background indexing), `/api/feedback`, `/api/eval/*`, `/api/health`, `/api/stats`. Per-session and per-IP rate limiting.
+- [x] Frontend (`frontend/`): Ask (citation chips → source drawer with the quote highlighted, pipeline and scope selectors, 👍/👎), My documents, Eval lab (ladder table, chart, per-question drill-down, judge κ).
+- [x] Multi-stage Dockerfile (uv, reranker baked in, non-root) + `render.yaml` blueprint. *Deploy itself needs the owner's Render/Neon/Supabase accounts (README → Deploy).*
+- [x] `cleanup.yml`: hourly job deleting expired uploads (§8.1).
+- [x] `ci.yml`: ruff + pytest (pgvector service) + retrieval regression gate on the dev split (`evals/gate.yaml`).
+- [ ] README: live link and demo GIF (after deploy).
 
 **Exit criteria:** a public URL works end to end. A PR that breaks retrieval fails CI.
 

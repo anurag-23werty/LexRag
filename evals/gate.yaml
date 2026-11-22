@@ -1,0 +1,9 @@
+# CI regression gate (retrieval only: deterministic, no LLM calls besides cached query embeddings).
+# Floors sit ~1-2 questions below the measured dev-split scores of the served pipeline (n=26 answerable,
+# so one question ≈ 3.8 points); raise them when retrieval improves.
+pipeline: step6_reorder
+split: dev
+min:
+  recall@5: 0.81     # measured 0.865
+  hit@5: 0.88        # measured 0.923
+  mrr: 0.83          # measured 0.888

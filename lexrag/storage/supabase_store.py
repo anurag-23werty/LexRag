@@ -55,3 +55,11 @@ class SupabaseStore(ObjectStore):
         for name in BUCKETS:
             if name not in existing:
                 self.client.storage.create_bucket(name, options={"public": False})
+
+
+if __name__ == "__main__":       # one-time setup: uv run python -m lexrag.storage.supabase_store
+    from dotenv import load_dotenv
+
+    load_dotenv()
+    SupabaseStore().ensure_buckets()
+    print("buckets ready")

@@ -16,5 +16,19 @@ services:
       timeout: 3s
       retries: 20
 
+  api:                                   # docker compose --profile app up --build  →  http://localhost:8000
+    profiles: [app]
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://lexrag:lexrag@db:5432/lexrag
+      STORAGE_BACKEND: local
+      ENV: production
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
 volumes:
   pgdata:

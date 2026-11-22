@@ -74,9 +74,26 @@ class RAGService:
 
     def answer(self, question: str, chat_history: list[BaseMessage] | None = None,
                filters: Filters | None = None) -> RAGResult:
+        result = None
+        for event, payload in self.stream(question, chat_history, filters):
+            if event == "result":
+                result = payload
+        return result
+
+    def stream(self, question: str, chat_history: list[BaseMessage] | None = None,
+               filters: Filters | None = None):
+        """Yields ("stage", (node, update)) as each graph node finishes, then ("result", RAGResult)."""
         self.engine.stats = CallStats()
         t = time.perf_counter()
-        s = self.graph.invoke({"question": question, "chat_history": chat_history or [], "filters": filters})
+        s: dict = {}
+        for chunk in self.graph.stream({"question": question, "chat_history": chat_history or [],
+                                        "filters": filters}, stream_mode="updates"):
+            for node, update in chunk.items():
+                s.update(update or {})
+                yield "stage", (node, update or {})
+        yield "result", self._result(question, s, t)
+
+    def _result(self, question: str, s: dict, t: float) -> RAGResult:
         timings = dict(s.get("timings") or {})
         timings["total"] = time.perf_counter() - t
         trace = {**s.get("trace", {}), "attempts": s.get("attempts", 0)}

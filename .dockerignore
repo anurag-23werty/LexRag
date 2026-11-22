@@ -1,0 +1,16 @@
+.git
+.venv
+.env
+.env.*
+!.env.example
+.cache
+.storage
+data
+notebook
+notebooks
+**/__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+tests
+lexrag.egg-info
