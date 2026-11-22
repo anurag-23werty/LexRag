@@ -9,8 +9,10 @@ services:
     envVars:
       - key: ENV
         value: production
+      # local = uploads on the container disk (wiped on redeploy/restart; fine for a demo).
+      # For durable uploads: set supabase and add SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY below.
       - key: STORAGE_BACKEND
-        value: supabase
+        value: local
       - key: LEXRAG_PIPELINES
         value: baseline,step6_reorder,full
       # step6_reorder: 1-2 LLM calls per question (fits the Groq free tier); `full` adds query planning and
@@ -22,8 +24,4 @@ services:
       - key: MISTRAL_API_KEY
         sync: false
       - key: DATABASE_URL          # Neon connection string (postgres://… is converted automatically)
-        sync: false
-      - key: SUPABASE_URL
-        sync: false
-      - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
