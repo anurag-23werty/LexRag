@@ -22,7 +22,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from lexrag.query.hyde import hypothetical_passage
-from lexrag.query.llm_call import CallStats
+from lexrag.query.llm_call import CallStats, is_infra_error
 from lexrag.query.multi_query import expand_queries
 from lexrag.query.planner import QueryPlan, explicit_acts, plan_query
 from lexrag.retrieval.pipeline import RetrievalPipeline
@@ -68,9 +68,6 @@ def interleave(lists: list[list[RetrievedChunk]], k: int) -> list[RetrievedChunk
     return dedupe(merged)[:k]
 
 
-INFRA_ERRORS = ("RateLimitError", "429", "APIConnectionError", "APITimeoutError", "InternalServerError")
-
-
 class TransformError(RuntimeError):
     """A query transform or CRAG grade failed while strict (evals): degrading silently would corrupt metrics."""
 
@@ -101,7 +98,7 @@ class QueryEngine:
     def check(self) -> None:
         """Strict mode raises on *infrastructure* errors only (rate limits, network). A model that returns
         unparseable output is real system behaviour: the fallback (plain question) is what gets measured."""
-        if self.strict and any(_INFRA in e for e in self.stats.errors for _INFRA in INFRA_ERRORS):
+        if self.strict and any(is_infra_error(e) for e in self.stats.errors):
             raise TransformError("; ".join(self.stats.errors[-2:]))
 
     def plan(self, question: str, filters: Filters | None = None) -> QueryBundle:

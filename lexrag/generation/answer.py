@@ -19,6 +19,7 @@ from lexrag.generation.citation_check import insert_missing_markers, label_for_r
 from lexrag.logger.custom_logger import GLOBAL_LOGGER as log
 from lexrag.model.models import NOT_COVERED, GroundedAnswer, LLMAnswer
 from lexrag.prompts.prompt_library import PROMPT_REGISTRY
+from lexrag.query.llm_call import is_infra_error
 from lexrag.retrieval.types import RetrievedChunk
 
 RETRY_FEEDBACK = (
@@ -78,7 +79,9 @@ def _call_structured(llm, method: str, payload: dict, stats: GenerationStats, re
         t = time.perf_counter()
         try:
             result = chain.invoke(payload)
-        except Exception as e:  # noqa: BLE001 — provider-side validation errors (HTTP 400) and similar
+        except Exception as e:  # provider-side validation errors (HTTP 400) and similar
+            if is_infra_error(e):  # rate limit / outage: surface it — never let it become a "not covered" refusal
+                raise
             result = {"parsed": None, "parsing_error": f"{type(e).__name__}: {e}"}
         stats.llm_calls += 1
         stats.seconds += time.perf_counter() - t

@@ -9,18 +9,31 @@ Backends
 """
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 
 from lexrag.retrieval.types import RetrievedChunk
 
 CACHE_DIR = ".cache/flashrank"
+# Passages per ONNX run. 1 = canonical scores: the int8 model quantizes activations dynamically over the
+# whole batch (padding included), so a passage's score depends on its batch-mates. It's also the memory win:
+# one 30×512 batch peaks at ~400 MiB of activations, one passage at a few MiB.
+BATCH_SIZE = int(os.getenv("LEXRAG_RERANK_BATCH", "1"))
 
 
 @lru_cache(maxsize=4)
 def _flashrank(model: str):
+    import onnxruntime as ort
     from flashrank import Ranker
+    from flashrank.Config import model_file_map
 
-    return Ranker(model_name=model, cache_dir=CACHE_DIR, max_length=512)
+    ranker = Ranker(model_name=model, cache_dir=CACHE_DIR, max_length=512)
+    # The default CPU arena keeps the peak activation memory allocated after every run; free it instead.
+    opts = ort.SessionOptions()
+    opts.enable_cpu_mem_arena = False
+    ranker.session = ort.InferenceSession(str(ranker.model_dir / model_file_map[model]), sess_options=opts,
+                                          providers=["CPUExecutionProvider"])
+    return ranker
 
 
 @lru_cache(maxsize=2)
@@ -40,10 +53,11 @@ def rerank(query: str, chunks: list[RetrievedChunk], backend: str = "flashrank",
     if backend == "flashrank":
         from flashrank import RerankRequest
 
-        results = _flashrank(model).rerank(
-            RerankRequest(query=query, passages=[{"id": i, "text": t} for i, t in enumerate(texts)])
-        )
-        scores = {int(r["id"]): float(r["score"]) for r in results}
+        ranker, passages = _flashrank(model), [{"id": i, "text": t} for i, t in enumerate(texts)]
+        scores = {}
+        for k in range(0, len(passages), BATCH_SIZE):
+            for r in ranker.rerank(RerankRequest(query=query, passages=passages[k:k + BATCH_SIZE])):
+                scores[int(r["id"])] = float(r["score"])
     elif backend == "cross_encoder":
         raw = _cross_encoder(model).predict([(query, t) for t in texts])
         scores = {i: float(s) for i, s in enumerate(raw)}

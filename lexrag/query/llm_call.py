@@ -18,6 +18,14 @@ from lexrag.prompts.prompt_library import PROMPT_REGISTRY
 
 _OTHER = {"json_schema": "function_calling", "function_calling": "json_schema"}
 
+# Provider/network failures, as opposed to a bad generation. These must never be read as an answer or a refusal.
+INFRA_ERRORS = ("RateLimitError", "429", "APIConnectionError", "APITimeoutError", "InternalServerError")
+
+
+def is_infra_error(e: BaseException | str) -> bool:
+    msg = e if isinstance(e, str) else f"{type(e).__name__}: {e}"
+    return any(marker in msg for marker in INFRA_ERRORS)
+
 
 @dataclass
 class CallStats:

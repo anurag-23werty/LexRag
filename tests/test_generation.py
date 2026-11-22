@@ -152,6 +152,19 @@ def test_provider_error_falls_back_to_other_method():
     assert ans.grounded and stats.llm_calls == 2 and stats.errors
 
 
+def test_rate_limit_raises_instead_of_refusing():
+    class RateLimitError(Exception):
+        pass
+
+    llm = FakeLLM([RateLimitError("Error code: 429 - tokens per day"), good()])
+    try:
+        generate_grounded(llm, "q", SOURCES)
+    except RateLimitError:
+        assert llm.calls == 1      # no method-switch retry, no "not covered" answer
+    else:
+        raise AssertionError("a rate limit must surface, not become a refusal")
+
+
 def test_legacy_maps_i_dont_know_to_refusal():
     llm = RunnableLambda(lambda _: AIMessage(content="I don't know."))
     ans, _ = generate_legacy(llm, "q", SOURCES)
