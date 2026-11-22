@@ -1,8 +1,42 @@
 # LexRAG
 
-Advanced, evaluated RAG over Indian law (Constitution, BNS, BNSS, BSA), with multimodal support for uploaded documents. Every answer cites the exact Article or Section, and every pipeline technique is measured by a built-in eval lab.
+Advanced, evaluated RAG over Indian law (Constitution, BNS, BNSS, BSA), plus chat over your own uploaded PDFs. Every answer cites the exact Article or Section, every quote is verified against the source, and every pipeline technique is measured by a built-in eval lab.
 
-**Status:** Phase 6: web app (FastAPI + SSE chat, uploads, Eval Lab), Docker image and CI are done; the public deploy is next. Phase 5 (advanced RAG: query planning, multi-query, decomposition, corrective RAG in LangGraph) is built, and its end-to-end eval is still running. See [ARCHITECTURE.md](ARCHITECTURE.md) for the full design and phase-wise plan.
+**Live demo:** _link coming_ · **Status:** web app (FastAPI + SSE chat, uploads, Eval Lab), Docker image and CI are done. Advanced RAG (query planning, multi-query, decomposition, corrective RAG in LangGraph) is built and evaluated on retrieval; its end-to-end eval is partly done (free-tier LLM quota). Next: multimodal documents. Full design and phase plan: [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Results
+
+An ablation ladder adds one technique per step, measured on 165 questions (138 answerable; factual, comparison,
+multi-hop, conversational, unanswerable): 15 hand-written plus 150 LLM-generated from the statutes, not yet
+human-reviewed. Full report:
+[evals/results/latest.md](evals/results/latest.md).
+
+| Step | Recall@5 | Hit@5 | MRR | Multi-hop recall@5 |
+|---|---|---|---|---|
+| v0 baseline (recursive chunks, dense + MMR) | 60.9 | 70.3 | 62.7 | 36.5 |
+| + structure-aware chunks (Article/Section boundaries) | 67.4 | 79.7 | 74.3 | 44.2 |
+| + hybrid search (pgvector + Postgres full-text, RRF) | 72.1 | 83.3 | 75.2 | 48.1 |
+| + cross-encoder reranking | 89.9 | 97.1 | 86.0 | 65.4 |
+| + parent-child chunks, long-context reorder (**default in the app**) | 88.4 | 95.7 | 86.9 | 61.5 |
+| + query decomposition (LLM splits multi-part questions) | **92.4** | **98.6** | **87.2** | **69.2** |
+| + router, corrective RAG (`full`) | 92.4 | 98.6 | 86.9 | 69.2 |
+
+End to end on the 31-question dev split (LLM judge `qwen3.8-27b`, a different family from the `gpt-oss-20b` generator):
+
+| Pipeline | Answer/refuse correct | Faithfulness | Correctness | Cited the gold provision |
+|---|---|---|---|---|
+| v0 baseline | 83.9 | 84.6 | 70.2 | 0.0 |
+| + grounded generation with verified citations | 83.9 | 92.9 | 67.9 | 81.0 |
+| + structure, hybrid, reranking | 87.1 | 90.9 | 76.1 | 100.0 |
+
+What the numbers say: reranking is the biggest single gain (+18 recall), decomposition is what moves multi-hop
+questions, and contextual chunk prefixes did *not* help on this corpus (kept as a measured negative result). The
+judge's agreement with human labels (Cohen's κ) is not measured yet, so treat judge scores as indicative.
+
+Engineering notes from the evals: the reranker scores one passage per ONNX run, because the int8 model quantizes
+activations per batch, so batching skewed scores *and* peaked at ~400 MiB (container peak 505 → 309 MiB, fits a
+512 MB free tier, recall unchanged or better). Rate-limit errors abort an eval run instead of being recorded as
+refusals.
 
 ## Quick start
 
@@ -71,7 +105,7 @@ Rate limits: 30 messages per 10 minutes per session, and 60 per client IP.
 
 To use Neon instead of local Postgres, set `DATABASE_URL` to the Neon connection string and run `uv run python -m lexrag.db.session` once.
 
-## Deploy (Render + Neon + Supabase, all free tier)
+## Deploy (Render + Neon, free tier; Supabase optional for durable uploads)
 
 1. **Neon:** create a project, enable `vector` (the app runs `CREATE EXTENSION` itself), copy the connection string.
    Index the corpus into it once from your machine:
