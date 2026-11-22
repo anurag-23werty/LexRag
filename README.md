@@ -2,7 +2,7 @@
 
 Advanced, evaluated RAG over Indian law (Constitution, BNS, BNSS, BSA), plus chat over your own uploaded PDFs. Every answer cites the exact Article or Section, every quote is verified against the source, and every pipeline technique is measured by a built-in eval lab.
 
-**Live demo:** _link coming_ · **Status:** web app (FastAPI + SSE chat, uploads, Eval Lab), Docker image and CI are done. Advanced RAG (query planning, multi-query, decomposition, corrective RAG in LangGraph) is built and evaluated on retrieval; its end-to-end eval is partly done (free-tier LLM quota). Next: multimodal documents. Full design and phase plan: [ARCHITECTURE.md](ARCHITECTURE.md).
+**Live demo:** [lexrag-kn8r.onrender.com](https://lexrag-kn8r.onrender.com/) (free tier: first load after idle ~1 min, answers ~1 min on a shared CPU) · **Status:** web app (FastAPI + SSE chat, uploads, Eval Lab), Docker image and CI are done. Advanced RAG (query planning, multi-query, decomposition, corrective RAG in LangGraph) is built and evaluated on retrieval; its end-to-end eval is partly done (free-tier LLM quota). Next: multimodal documents. Full design and phase plan: [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Results
 
