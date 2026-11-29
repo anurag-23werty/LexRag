@@ -15,6 +15,7 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
+from lexrag.logger.custom_logger import GLOBAL_LOGGER as log
 from lexrag.retrieval.dense import dense_search
 from lexrag.retrieval.hybrid import rrf_fuse
 from lexrag.retrieval.post import dedupe, expand_parents, long_context_reorder, mmr
@@ -106,6 +107,10 @@ class RetrievalPipeline:
         self.config = config
         self._embedder = embedder
         self.last_timings: dict[str, float] = {}
+        # Serving: if the embedding API is down, a hybrid pipeline answers from keyword search alone instead of
+        # failing. Evals turn this off so a provider outage can never silently lower the measured numbers.
+        self.allow_sparse_fallback = True
+        self.degraded = False                       # True when the last retrieval ran without dense search
 
     @property
     def embedder(self):
@@ -135,9 +140,16 @@ class RetrievalPipeline:
         t = time.perf_counter()
         vecs: dict[str, list[float]] = {}
         hyde_vec = None
+        self.degraded = False
         if needs_vec:
             texts = list(dict.fromkeys([*queries, rerank_query] + ([hyde_text] if hyde_text and use_dense else [])))
-            vecs = dict(zip(texts, self.embedder.embed(texts), strict=True))
+            try:
+                vecs = dict(zip(texts, self.embedder.embed(texts), strict=True))
+            except Exception as e:
+                if not self.allow_sparse_fallback or cfg.retrieval.mode == "dense":
+                    raise
+                log.error("embedding failed; falling back to keyword-only retrieval", error=str(e)[:300])
+                self.degraded = True
             hyde_vec = vecs.get(hyde_text) if hyde_text else None
         timings["embed"] = time.perf_counter() - t
 
@@ -156,7 +168,7 @@ class RetrievalPipeline:
         cfg = self.config
         version = cfg.chunking.index_version
         lists: dict[str, list[RetrievedChunk]] = {}
-        if cfg.retrieval.mode in ("dense", "hybrid"):
+        if cfg.retrieval.mode in ("dense", "hybrid") and dense_vec is not None:
             lists["dense"] = dense_search(dense_vec, version, cfg.retrieval.k, filters)
         if cfg.retrieval.mode in ("sparse", "hybrid"):
             lists["sparse"] = sparse_search(query, version, cfg.retrieval.k, filters)
@@ -170,7 +182,7 @@ class RetrievalPipeline:
         # parent_child: several children can share a parent, so keep extra before expanding
         keep = final_k * 3 if cfg.chunking.strategy == "parent_child" else final_k
 
-        if cfg.post.mmr:
+        if cfg.post.mmr and qvec is not None:
             t = time.perf_counter()
             pool = candidates[: cfg.post.mmr.fetch_k]
             target = cfg.rerank.candidates if cfg.rerank.enabled else keep

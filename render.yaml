@@ -14,11 +14,11 @@ services:
       - key: STORAGE_BACKEND
         value: local
       - key: LEXRAG_PIPELINES
-        value: baseline,step6_reorder,full
-      # step6_reorder: 1-2 LLM calls per question (fits the Groq free tier); `full` adds query planning and
-      # CRAG (up to ~6 calls). Switch the default once the Phase 5 end-to-end eval shows it is worth it.
+        value: baseline,production,full
+      # production = step6_reorder with 20 rerank candidates: 1-2 LLM calls per question (fits the Groq free tier).
+      # `full` adds query planning and CRAG (up to ~6 calls); switch once the end-to-end eval shows it is worth it.
       - key: LEXRAG_DEFAULT_PIPELINE
-        value: step6_reorder
+        value: production
       - key: GROQ_API_KEY
         sync: false
       - key: MISTRAL_API_KEY

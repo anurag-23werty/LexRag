@@ -41,6 +41,27 @@ def test_all_pipeline_configs_load():
         PipelineConfig(**load_config_dict(name))
 
 
+class DownEmbedder:
+    def embed(self, texts):
+        raise RuntimeError("402 Payment Required")
+
+
+def test_embedding_outage_falls_back_to_keyword_search(monkeypatch):
+    import lexrag.retrieval.pipeline as pl
+
+    calls = []
+    monkeypatch.setattr(pl, "dense_search", lambda *a, **k: calls.append("dense") or [rc(1)])
+    monkeypatch.setattr(pl, "sparse_search", lambda *a, **k: calls.append("sparse") or [rc(2), rc(3)])
+    p = pl.load_pipeline("step2_hybrid", embedder=DownEmbedder(), post={"mmr": None}, rerank={"enabled": False})
+
+    chunks = p.retrieve("punishment for theft")
+    assert [c.id for c in chunks] == [2, 3] and calls == ["sparse"] and p.degraded
+
+    p.allow_sparse_fallback = False            # evals: an outage must abort, never lower the numbers silently
+    with pytest.raises(RuntimeError):
+        p.retrieve("punishment for theft")
+
+
 def test_extends_merges_only_changed_keys():
     base = PipelineConfig(**load_config_dict("step2_hybrid"))
     step = PipelineConfig(**load_config_dict("step3_rerank"))
@@ -99,3 +120,24 @@ def test_parent_child_returns_whole_provisions():
     chunks = load_pipeline("step5_parent_child").retrieve("what is the punishment for murder")
     assert len({c.id for c in chunks}) == len(chunks)
     assert all(c.parent_id is None for c in chunks)     # parents, not children
+
+
+def test_embedder_does_not_retry_permanent_errors():
+    """402/401 can't be fixed by waiting: fail at once so serving falls back instead of stalling ~90 s."""
+    import httpx
+
+    from lexrag.ingestion.embed import CachedEmbedder
+
+    class Unpaid:
+        calls = 0
+
+        def embed_documents(self, texts):
+            Unpaid.calls += 1
+            req = httpx.Request("POST", "https://api.mistral.ai/v1/embeddings")
+            raise httpx.HTTPStatusError("402", request=req, response=httpx.Response(402, request=req))
+
+    e = CachedEmbedder.__new__(CachedEmbedder)
+    e.embeddings = Unpaid()
+    with pytest.raises(RuntimeError, match="HTTP 402"):
+        e._embed_batch(["q"])
+    assert Unpaid.calls == 1

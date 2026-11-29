@@ -1,0 +1,4 @@
+# Latency side experiment: step6_reorder with 10 rerank candidates instead of 30.
+extends: step6_reorder
+description: "side: rerank 10 candidates"
+rerank: {candidates: 10}

@@ -4,12 +4,18 @@
     event: answer  {"message_id", "answer": GroundedAnswer, "sources": [...], "trace", "timings", "pipeline"}
     event: error   {"detail"}
 
+Repeated first-turn questions over the law corpus are answered from a cache (no retrieval, no LLM call): demo
+visitors mostly ask the same sample questions. Only clean results are cached, keyed by pipeline + app version,
+so every deploy starts fresh. LEXRAG_ANSWER_CACHE=0 turns it off.
+
 Answers are structured (JSON schema + citation verification), so the stream carries pipeline progress rather
 than raw tokens: a half-generated answer could still lose citations at verification time.
 """
 from __future__ import annotations
 
 import json
+import os
+import re
 import time
 import uuid
 from typing import Literal
@@ -23,6 +29,7 @@ from lexrag.db import repo
 from lexrag.generation.citation_check import label_for_ref
 from lexrag.logger.custom_logger import GLOBAL_LOGGER as log
 from lexrag.retrieval.types import Filters
+from lexrag.utils import llm_cache
 
 router = APIRouter()
 
@@ -81,6 +88,20 @@ def llm_rows(result, service) -> list[dict]:
     return rows
 
 
+def answer_cache_key(pipeline: str, message: str) -> str | None:
+    if os.getenv("LEXRAG_ANSWER_CACHE", "1") == "0":
+        return None
+    q = re.sub(r"\s+", " ", message).strip().lower().rstrip("?.! ")
+    version = os.getenv("RENDER_GIT_COMMIT", os.getenv("GIT_SHA", "dev"))
+    return llm_cache.make_key("serve_answer", pipeline, version, q)
+
+
+def cacheable(result) -> bool:
+    """Grounded answers and clean refusals only: never errors, fallbacks or unverified answers."""
+    a = result.answer
+    return not result.trace.get("degraded") and not result.generation.errors and (a.grounded or not a.answerable)
+
+
 @router.post("/chat")
 def chat(req: ChatRequest, request: Request):
     settings = get_settings()
@@ -96,10 +117,22 @@ def chat(req: ChatRequest, request: Request):
     filters = Filters(session_id=session_id) if req.scope == "uploads" else None
     trace_id = uuid.uuid4().hex
 
+    # first turn on the law corpus only: follow-ups depend on the conversation, uploads are private per session
+    cache_key = answer_cache_key(pipeline, req.message) if req.scope == "law" and not chat_history else None
+
     def events():
         t0 = time.perf_counter()
         repo.add_message(session_id, "user", req.message, pipeline=pipeline, trace_id=trace_id)
         try:
+            if cache_key and (hit := _cache_get(cache_key)) is not None:
+                latency = int((time.perf_counter() - t0) * 1000)
+                trace = {**hit["trace"], "cached": True}
+                message_id = repo.add_message(session_id, "assistant", hit["answer"]["answer"], answer=hit["answer"],
+                                              pipeline=pipeline, trace_id=trace_id, trace=trace, latency_ms=latency)
+                yield sse("answer", {"message_id": message_id, "answer": hit["answer"], "sources": hit["sources"],
+                                     "trace": trace, "pipeline": pipeline, "latency_ms": latency,
+                                     "timings": {"cache": round(latency / 1000, 3)}})
+                return
             service = get_service(pipeline)
             result = None
             for kind, payload in service.stream(req.message, chat_history or None, filters):
@@ -114,7 +147,10 @@ def chat(req: ChatRequest, request: Request):
                                           pipeline=pipeline, trace_id=trace_id, trace=result.trace,
                                           latency_ms=latency)
             repo.log_llm_calls(trace_id, llm_rows(result, service))
-            yield sse("answer", {"message_id": message_id, "answer": answer, "sources": source_payload(result.chunks),
+            sources = source_payload(result.chunks)
+            if cache_key and cacheable(result):
+                _cache_put(cache_key, {"answer": answer, "sources": sources, "trace": result.trace})
+            yield sse("answer", {"message_id": message_id, "answer": answer, "sources": sources,
                                  "trace": result.trace, "pipeline": pipeline, "latency_ms": latency,
                                  "timings": {k: round(v, 3) for k, v in result.timings.items()}})
         except Exception as e:  # noqa: BLE001 — report to the client instead of a broken stream
@@ -125,3 +161,18 @@ def chat(req: ChatRequest, request: Request):
 
     return StreamingResponse(events(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+def _cache_get(key: str) -> dict | None:
+    try:
+        return llm_cache.get(key)
+    except Exception as e:  # noqa: BLE001 — a cache problem must never fail a question
+        log.warning("answer cache read failed", error=str(e)[:200])
+        return None
+
+
+def _cache_put(key: str, value: dict) -> None:
+    try:
+        llm_cache.put(key, "serve_answer", value)
+    except Exception as e:  # noqa: BLE001
+        log.warning("answer cache write failed", error=str(e)[:200])

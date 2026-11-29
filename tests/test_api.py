@@ -29,6 +29,7 @@ def client(monkeypatch, tmp_path):
     from lexrag.storage.local_store import LocalStore
 
     monkeypatch.setenv("LEXRAG_QUERY_CACHE", "0")
+    monkeypatch.setenv("LEXRAG_ANSWER_CACHE", "0")     # tests reuse questions; the cache test turns it back on
     deps._services.clear()
     deps.limiter.reset()
 
@@ -61,6 +62,19 @@ def test_health_and_config(client):
     assert client.get("/api/health").json()["db"] is True
     cfg = client.get("/api/config").json()
     assert cfg["default_pipeline"] in [p["name"] for p in cfg["pipelines"]]
+
+
+def test_repeated_first_question_is_served_from_cache(client, monkeypatch):
+    monkeypatch.setenv("LEXRAG_ANSWER_CACHE", "1")
+    q = f"punishment for murder? {uuid.uuid4().hex[:8]}"          # unique: the cache lives in Postgres
+    first = events(client.post("/api/chat", json={"session_id": sid(), "message": q}))
+    assert any(e == "stage" for e, _ in first) and not first[-1][1]["trace"].get("cached")
+
+    monkeypatch.setattr("api.routes.chat.get_service", lambda p: pytest.fail("cache hit must not run the pipeline"))
+    second = events(client.post("/api/chat", json={"session_id": sid(), "message": "  " + q.upper() + " "}))
+    assert [e for e, _ in second] == ["answer"]
+    ans = second[0][1]
+    assert ans["trace"]["cached"] and ans["answer"] == first[-1][1]["answer"] and ans["message_id"]
 
 
 def test_chat_streams_stages_then_answer_and_persists(client):

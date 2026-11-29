@@ -15,9 +15,9 @@ SESSION_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 
 class Settings:
     def __init__(self):
-        self.pipelines = [p.strip() for p in os.getenv("LEXRAG_PIPELINES", "baseline,step6_reorder,full").split(",")
+        self.pipelines = [p.strip() for p in os.getenv("LEXRAG_PIPELINES", "baseline,production,full").split(",")
                           if p.strip()]
-        self.default_pipeline = os.getenv("LEXRAG_DEFAULT_PIPELINE", "full")
+        self.default_pipeline = os.getenv("LEXRAG_DEFAULT_PIPELINE", "production")
         if self.default_pipeline not in self.pipelines:
             self.pipelines.append(self.default_pipeline)
         # ARCHITECTURE.md §12: 30 messages per 10 minutes per session; a looser cap per client IP

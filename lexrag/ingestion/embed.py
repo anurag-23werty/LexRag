@@ -57,7 +57,10 @@ class CachedEmbedder:
         for attempt in range(retries):
             try:
                 return self.embeddings.embed_documents(texts)
-            except Exception as e:  # noqa: BLE001 — provider rate limits / transient errors
+            except Exception as e:  # provider rate limits / transient errors (permanent ones re-raised)
+                status = getattr(getattr(e, "response", None), "status_code", None)
+                if status in (400, 401, 402, 403, 404):    # bad key / unpaid / bad request: retrying can't help
+                    raise RuntimeError(f"embedding failed (HTTP {status}, not retried)") from e
                 wait = 2 ** attempt * 3
                 log.warning("embed retry", attempt=attempt + 1, wait_s=wait, error=str(e)[:200])
                 time.sleep(wait)

@@ -12,6 +12,9 @@ COPY api ./api
 COPY evals ./evals
 RUN uv sync --frozen --no-dev
 RUN /app/.venv/bin/python -c "from flashrank import Ranker; Ranker(model_name='ms-marco-MiniLM-L-12-v2', cache_dir='/app/.cache/flashrank')"
+# The Mistral embeddings client tokenizes inputs with the Mixtral tokenizer (1.7 MB from Hugging Face): bake it in
+# so a cold start doesn't download it, and run offline so nothing reaches for the Hub at request time.
+RUN HF_HOME=/app/.cache/hf /app/.venv/bin/python -c "from tokenizers import Tokenizer; Tokenizer.from_pretrained('mistralai/Mixtral-8x7B-v0.1')"
 
 FROM python:3.13-slim
 RUN useradd --create-home --uid 1000 app && mkdir -p /app/logs && chown -R app:app /app
@@ -20,7 +23,7 @@ COPY --from=builder --chown=app:app /app /app
 COPY --chown=app:app frontend ./frontend
 COPY --chown=app:app scripts ./scripts
 USER app
-ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 ENV=production PORT=8000
+ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 ENV=production PORT=8000 HF_HOME=/app/.cache/hf HF_HUB_OFFLINE=1
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s CMD python -c "import urllib.request,os; urllib.request.urlopen(f'http://localhost:{os.environ[\"PORT\"]}/api/health', timeout=4)"
 CMD ["sh", "-c", "uvicorn api.main:app --host 0.0.0.0 --port ${PORT} --proxy-headers --forwarded-allow-ips='*'"]

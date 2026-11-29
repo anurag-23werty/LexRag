@@ -1,0 +1,6 @@
+# Serving default: step6_reorder with 20 rerank candidates instead of 30. Measured on all 165 questions
+# (side_rerank* experiments): 20 candidates is both faster (rerank −29%) and better (recall@5 88.4 → 90.2,
+# Hit@5 95.7 → 97.8), because fewer, better candidates give the cross-encoder fewer chances to promote a wrong one.
+extends: step6_reorder
+description: "production: step6 + 20 rerank candidates (latency-tuned)"
+rerank: {candidates: 20}

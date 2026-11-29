@@ -86,6 +86,7 @@ class Runner:
                  "m": self.mode, "s": self.split or "all"}).scalar_one()
 
         retriever = load_pipeline(name, embedder=self.embedder)
+        retriever.allow_sparse_fallback = False      # an embedding outage must abort the run, not degrade it
         self.embedder = retriever.embedder
         engine = None
         if self.mode == "retrieval" and uses_query_side(config):

@@ -49,7 +49,8 @@ human-reviewed. Full report: [evals/results/latest.md](evals/results/latest.md).
 | + structure-aware chunks (Article/Section boundaries) | 67.4 | 79.7 | 74.3 | 44.2 |
 | + hybrid search (pgvector + Postgres full-text, RRF) | 72.1 | 83.3 | 75.2 | 48.1 |
 | + cross-encoder reranking | 89.9 | 97.1 | 86.0 | 65.4 |
-| + parent-child chunks, long-context reorder (**default in the app**) | 88.4 | 95.7 | 86.9 | 61.5 |
+| + parent-child chunks, long-context reorder | 88.4 | 95.7 | 86.9 | 61.5 |
+| ↳ `production`: same, reranking 20 candidates instead of 30 (**default in the app**) | 90.2 | 97.8 | 87.2 | 65.4 |
 | + query decomposition (LLM splits multi-part questions) | **92.4** | **98.6** | **87.2** | **69.2** |
 | + router, corrective RAG (`full`) | 92.4 | 98.6 | 86.9 | 69.2 |
 
@@ -73,6 +74,15 @@ End to end on the 31-question dev split (LLM judge `qwen3.8-27b`, a different mo
   passage's score depended on its batch-mates, and one 30-passage batch peaked at ~400 MiB. Scoring one passage
   per run cut the container peak from 505 to 309 MiB (it now fits a 512 MB free tier), with equal or better
   recall and about 2× faster reranking.
+- **Where the latency really goes.** Per-stage timings showed retrieval takes ~1 s locally (rerank 0.4 s) while
+  generation's median is 0.9 s but its tail reaches 55 s: free-tier per-minute token limits and retries after
+  failed structured output. Reranking 20 candidates instead of 30 cut rerank time 29% *and* raised recall@5
+  (88.4 → 90.2): fewer, better candidates give the cross-encoder fewer chances to promote a wrong one. A smaller
+  reranker (TinyBERT) was measured and rejected (recall@5 81.5). Repeated first-turn questions are now served from
+  a cache, and the embedding tokenizer is baked into the image so cold starts don't download it.
+- **Graceful degradation.** When the embedding API failed (HTTP 402), every question failed. Now hybrid retrieval
+  falls back to keyword search + reranking and marks the answer as degraded; permanent HTTP errors fail in 0.5 s
+  instead of ~90 s of retries; evals keep the fallback off so an outage can't silently lower the numbers.
 - **Silent eval corruption.** Provider rate-limit errors were being caught as "bad output" and turned into
   "not covered" refusals, which made one pipeline look like it refused 84% of questions. Rate limits now abort
   the eval run (and show a "try again" message in the app) instead of being recorded as answers.
@@ -105,12 +115,13 @@ What's left, in priority order. Each item says why it matters, the plan, and wha
 - **Done when:** the published tables come from a reviewed, held-out test split.
 
 ### 4. Production latency
-- **Why:** an answer takes ~60 s on Render's free shared CPU, compared with ~10 s locally. The reranker
-  (30 passages per question) is the heavy step.
-- **Plan:** profile per stage (the trace already records timings), then measure cheaper options in the eval:
-  rerank 15 instead of 30 candidates, or the smaller TinyBERT reranker. Move to a paid instance if needed, and
-  cache answers for repeated questions.
-- **Done when:** p95 under 10 s on the deployed app, with recall@5 within 1 point of today's.
+- **Done so far:** per-stage profiling; 20 rerank candidates (faster and more accurate); answer cache for repeated
+  questions; tokenizer baked into the image; fast failure on permanent API errors.
+- **Still slow because:** generation's tail latency comes from the Groq free tier's per-minute token cap (one
+  question plus one retry can exceed it, causing a ~20 s wait), and Render's free plan has very little CPU.
+- **Plan:** move generation to a paid tier (fractions of a cent per question), cut wasted calls by making the
+  first structured-output attempt succeed more often, and consider a paid instance for CPU.
+- **Done when:** p95 under 10 s on the deployed app, measured from `/api/stats`.
 
 ### 5. Durable uploads and full CI
 - **Why:** the demo stores uploads on the container disk, so they vanish on restart, and the CI retrieval gate
