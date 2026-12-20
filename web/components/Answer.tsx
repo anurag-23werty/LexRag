@@ -8,7 +8,7 @@ type Open = (data: AnswerEvent, c: Citation, from: HTMLElement) => void;
 
 /** Turns "[1]", "[1, 4]" and "[1][4]" into the sections they cite, and drops **bold** markers the model sometimes adds. */
 function inline(text: string, data: AnswerEvent, open: Open): ReactNode[] {
-  return text.replace(/\*\*/g, "").split(/\s*((?:\[\d+(?:\s*,\s*\d+)*\]\s*)+)/).map((piece, i) => {
+  return text.replace(/\*\*/g, "").split(/\s*((?:\[\d+(?:\s*,\s*\d+)*\]\s*)+)/).map((piece, i, all) => {
     if (i % 2 === 0) return piece;
     const cites: Citation[] = [];
     for (const n of piece.match(/\d+/g) ?? []) {
@@ -24,7 +24,8 @@ function inline(text: string, data: AnswerEvent, open: Open): ReactNode[] {
               {shortCite(c.reference)}
             </button>
           </Fragment>
-        ))}{" "}
+        ))}
+        {/^[.,;:)]|^$/.test(all[i + 1] ?? "") ? "" : " "}
       </Fragment>
     );
   });
