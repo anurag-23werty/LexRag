@@ -19,7 +19,9 @@ from lexrag.prompts.prompt_library import PROMPT_REGISTRY
 _OTHER = {"json_schema": "function_calling", "function_calling": "json_schema"}
 
 # Provider/network failures, as opposed to a bad generation. These must never be read as an answer or a refusal.
-INFRA_ERRORS = ("RateLimitError", "429", "APIConnectionError", "APITimeoutError", "InternalServerError")
+# 402 = out of credit; "'code': 5xx" = OpenRouter reporting a host failure inside an HTTP 200 body.
+INFRA_ERRORS = ("RateLimitError", "429", "APIConnectionError", "APITimeoutError", "InternalServerError",
+                "Error code: 401", "Error code: 402", "Error code: 403", "'code': 402", "'code': 408", "'code': 50")
 
 
 def is_infra_error(e: BaseException | str) -> bool:

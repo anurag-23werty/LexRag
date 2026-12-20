@@ -15,11 +15,13 @@ services:
         value: local
       - key: LEXRAG_PIPELINES
         value: baseline,production,full
-      # production = step6_reorder with 20 rerank candidates: 1-2 LLM calls per question (fits the Groq free tier).
+      # production = step6_reorder with 20 rerank candidates: 1-2 LLM calls per question.
       # `full` adds query planning and CRAG (up to ~6 calls); switch once the end-to-end eval shows it is worth it.
       - key: LEXRAG_DEFAULT_PIPELINE
         value: production
-      - key: GROQ_API_KEY
+      - key: OPENROUTER_API_KEY    # LLM provider; without it the app falls back to GROQ_API_KEY
+        sync: false
+      - key: GROQ_API_KEY          # optional
         sync: false
       - key: MISTRAL_API_KEY
         sync: false

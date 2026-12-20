@@ -39,6 +39,15 @@ def uses_query_side(config: dict) -> bool:
     return any(config.get(k) for k in ("query", "router", "crag"))
 
 
+def active_llm_settings() -> dict:
+    """Part of the answer cache key: answers from different providers must not mix in one comparison."""
+    from lexrag.utils.model_loader import ModelLoader
+
+    loader = ModelLoader()
+    provider = loader.api_key_mgr.default_llm_provider()
+    return {provider: loader.config["llm"][provider]}
+
+
 def git_sha() -> str:
     try:
         return subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True).strip()
@@ -71,7 +80,7 @@ class Runner:
     def __init__(self, mode: str, split: str | None, version: str, judge_model: str | None):
         self.mode, self.split, self.version = mode, split, version
         self.judge = Judge(judge_model) if (mode == "full" and judge_model) else None
-        self.llm_settings = load_config().get("llm", {})
+        self.llm_settings = active_llm_settings() if mode == "full" else {}
         self.embedder = None
 
     # --- one pipeline ------------------------------------------------------------------------------------

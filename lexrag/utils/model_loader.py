@@ -5,11 +5,13 @@ from dotenv import load_dotenv
 from lexrag.utils.config_loader import load_config
 from langchain_mistralai import MistralAIEmbeddings
 from langchain_groq import ChatGroq
+from langchain_openai import ChatOpenAI
 from lexrag.logger.custom_logger import GLOBAL_LOGGER as log
 from lexrag.exceptions.custom_exception import DocumentPortalException
 
 class ApiKeyManager:
-    REQUIRED_KEYS = ["GROQ_API_KEY","MISTRAL_API_KEY"]
+    REQUIRED_KEYS = ["MISTRAL_API_KEY"]
+    LLM_KEYS = ["OPENROUTER_API_KEY", "GROQ_API_KEY"]     # at least one; the first one present is the default provider
     def __init__(self):
         self.api_keys = {}
         raw = os.getenv("apikeyliveclass")
@@ -23,13 +25,15 @@ class ApiKeyManager:
             except Exception as e:
                 log.warning("Failed to parse API_KEYS as JSON", error=str(e))
 
-        for key in self.REQUIRED_KEYS:
+        for key in self.REQUIRED_KEYS + self.LLM_KEYS:
             if not self.api_keys.get(key):
                 env_val = os.getenv(key)
                 if env_val:
                     self.api_keys[key] = env_val
                     log.info(f"Loaded {key} from individual env var")
         missing = [k for k in self.REQUIRED_KEYS if not self.api_keys.get(k)]
+        if not any(self.api_keys.get(k) for k in self.LLM_KEYS):
+            missing.append(" or ".join(self.LLM_KEYS))
         if missing:
             log.error("Missing required API keys", missing_keys=missing)
             raise DocumentPortalException("Missing API keys", sys)
@@ -40,6 +44,11 @@ class ApiKeyManager:
         if not val:
             raise KeyError(f"API key for {key} is missing")
         return val
+    def default_llm_provider(self) -> str:
+        """LLM_PROVIDER if set, else OpenRouter when its key is present, else Groq."""
+        return os.getenv("LLM_PROVIDER") or ("openrouter" if self.api_keys.get("OPENROUTER_API_KEY") else "groq")
+
+
 class ModelLoader:
     def __init__(self):
         if os.getenv("ENV","local").lower() != "production":
@@ -69,7 +78,7 @@ class ModelLoader:
         configs and by the eval judge, which must be a different model from the generator).
         """
         llm_block = self.config["llm"]
-        provider_key = provider_key or os.getenv("LLM_PROVIDER", "groq")
+        provider_key = provider_key or self.api_key_mgr.default_llm_provider()
 
         if provider_key not in llm_block:
             log.error("LLM provider not found in config", provider=provider_key)
@@ -97,13 +106,24 @@ class ModelLoader:
                 **extra,
             )
 
-        # elif provider == "openai":
-        #     return ChatOpenAI(
-        #         model=model_name,
-        #         api_key=self.api_key_mgr.get("OPENAI_API_KEY"),
-        #         temperature=temperature,
-        #         max_tokens=max_tokens
-        #     )
+        elif provider == "openrouter":
+            # max_tokens goes in extra_body: ChatOpenAI would rename it to max_completion_tokens, which most hosts
+            # don't list, and require_parameters would then rule them out.
+            body = {"max_tokens": max_tokens, "provider": {
+                "require_parameters": True, **(llm_config.get("routing") or {}).get(model_name, {})}}
+            if "gpt-oss" in model_name:
+                body["reasoning"] = {"effort": reasoning_effort or "low"}
+            else:
+                body["reasoning"] = {"enabled": False}
+            return ChatOpenAI(
+                model=model_name,
+                api_key=self.api_key_mgr.get("OPENROUTER_API_KEY"), #type: ignore
+                base_url="https://openrouter.ai/api/v1",
+                temperature=temperature,
+                timeout=llm_config.get("timeout_s", 30),
+                max_retries=llm_config.get("max_retries", 3),
+                extra_body=body,
+            )
 
         else:
             log.error("Unsupported LLM provider", provider=provider)

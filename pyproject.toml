@@ -33,6 +33,7 @@ dependencies = [
     "flashrank>=0.2.10",
     "rapidfuzz>=3.14.6",
     "python-multipart>=0.0.34",
+    "langchain-openai>=1.0",
 ]
 
 [dependency-groups]

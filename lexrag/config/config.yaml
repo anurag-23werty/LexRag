@@ -18,7 +18,21 @@ ingestion:
     structure_aware: {max_chars: 2500}
     parent_child:    {child_size: 500, child_overlap: 100, parent_max_chars: 4000}
 
-llm:
+llm:                             # default: openrouter when OPENROUTER_API_KEY is set, else groq (LLM_PROVIDER overrides)
+  openrouter:
+    provider: "openrouter"
+    model_name: "openai/gpt-oss-20b"
+    temperature: 0
+    max_output_tokens: 4096
+    reasoning_effort: "low"
+    timeout_s: 30
+    max_retries: 3
+    # Hosts in order of preference (benchmarked 2026-12-20 on real prompts). Pinned because OpenRouter otherwise
+    # picks by price, and the cheap fp4 hosts sometimes loop until the token limit instead of returning JSON.
+    routing:
+      openai/gpt-oss-20b:  {order: [groq, deepinfra/bf16], allow_fallbacks: false}
+      openai/gpt-oss-120b: {order: [groq, cerebras/fp16, crusoe/bf16], allow_fallbacks: false}
+      qwen/qwen3.8-27b:    {order: [crusoe/bf16, coreweave/fp8, parasail/fp8], allow_fallbacks: false}
   groq:
     provider: "groq"
     model_name: "openai/gpt-oss-20b"
