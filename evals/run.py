@@ -76,8 +76,13 @@ def summarise(rows: list[dict]) -> dict:
     return {"overall": mean_of(rows), "by_qtype": {t: mean_of(v) for t, v in sorted(by_type.items())}}
 
 
+class BudgetReached(Exception):
+    """--max-new answers generated. Everything so far is cached, so the next run continues from here."""
+
+
 class Runner:
-    def __init__(self, mode: str, split: str | None, version: str, judge_model: str | None):
+    def __init__(self, mode: str, split: str | None, version: str, judge_model: str | None, max_new: int = 0):
+        self.max_new, self.new_answers = max_new, 0
         self.mode, self.split, self.version = mode, split, version
         self.judge = Judge(judge_model) if (mode == "full" and judge_model) else None
         self.llm_settings = active_llm_settings() if mode == "full" else {}
@@ -106,9 +111,8 @@ class Runner:
         if self.mode == "full":
             from lexrag.generation.service import RAGService
 
-            service = RAGService(retriever)
+            service = RAGService(retriever, max_retries=10)   # ride out per-minute limits (honours retry-after)
             service.engine.strict = True   # a failed transform/grade aborts the run instead of skewing it
-            service.llm.max_retries = 10   # ride out free-tier rate limits (SDK honours retry-after)
 
         rows = []
         for n, (tid, item) in enumerate(items, 1):
@@ -173,6 +177,9 @@ class Runner:
         key = cache.make_key(*parts)
         if (hit := cache.get(key)) is not None:
             return hit
+        if self.max_new and self.new_answers >= self.max_new:
+            raise BudgetReached
+        self.new_answers += 1
         r = service.answer(item.question, history_messages(item) or None)
         value = {
             "answer": r.answer.model_dump(),
@@ -206,6 +213,8 @@ def main() -> None:
     ap.add_argument("--judge-model", default=eval_cfg.get("judge_model", "qwen/qwen3.8-27b"))
     ap.add_argument("--no-judge", action="store_true")
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--max-new", type=int, default=0,
+                    help="stop (exit code 75) after this many uncached answers; for daily free-tier batches")
     args = ap.parse_args()
 
     if args.pipelines:
@@ -221,12 +230,17 @@ def main() -> None:
     if not items:
         raise SystemExit("no test items — run: uv run python -m evals.testset load")
 
-    runner = Runner(args.mode, split, args.version, None if args.no_judge else args.judge_model)
+    runner = Runner(args.mode, split, args.version, None if args.no_judge else args.judge_model,
+                    args.max_new)
     print(f"{args.mode} eval · {len(items)} questions · split={args.split} · {len(names)} pipelines")
     for name in names:
         t = time.time()
         print(f"\n▶ {name}", flush=True)
-        res = runner.run_pipeline(name, items)
+        try:
+            res = runner.run_pipeline(name, items)
+        except BudgetReached:
+            print(f"  stopped after {runner.new_answers} new answers (--max-new); run again to continue")
+            raise SystemExit(75) from None
         o = res["overall"]
         keys = ["hit@1", "hit@5", "recall@5", "mrr", "ndcg@5"] + (
             ["correct_decision", "faithfulness", "correctness", "citation_support", "cited_gold"]

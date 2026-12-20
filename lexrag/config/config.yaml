@@ -41,6 +41,10 @@ llm:                             # default: groq when GROQ_API_KEY is set, else 
     reasoning_effort: "low"      # gpt-oss: low | medium | high
 
 
+serving:                         # live API only; evals always use a single model
+  backup_model:                  # used when the main model is rate-limited or down; own Groq free-tier quota
+    groq: "openai/gpt-oss-120b"
+
 eval:
   testset_version: "v1"
   judge_model: "qwen/qwen3.8-27b"          # different family from the generator (gpt-oss) → less self-preference bias

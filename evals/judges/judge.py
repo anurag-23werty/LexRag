@@ -84,8 +84,9 @@ class Judge:
             from lexrag.utils.model_loader import ModelLoader
 
             # verdicts are ~100–300 tokens; Groq free tier caps Qwen at 1000 output tokens/minute
-            self._llm = ModelLoader().load_llm(self.provider, self.model, temperature=0, max_tokens=900)
-            self._llm.max_retries = 10   # eval runs: ride out free-tier rate limits (SDK honours retry-after)
+            # max_retries: ride out free-tier per-minute limits (SDK honours retry-after)
+            self._llm = ModelLoader().load_llm(self.provider, self.model, temperature=0, max_tokens=900,
+                                               max_retries=10)
         return self._llm
 
     def judge(self, question: str, reference: str | None, context: list[str], answer: str,

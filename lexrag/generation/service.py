@@ -52,7 +52,8 @@ class RAGResult:
 
 
 class RAGService:
-    def __init__(self, pipeline: str | RetrievalPipeline, llm=None, embedder=None, query_llm=None):
+    def __init__(self, pipeline: str | RetrievalPipeline, llm=None, embedder=None, query_llm=None,
+                 serving: bool = False, max_retries: int | None = None):
         self.retriever = load_pipeline(pipeline, embedder=embedder) if isinstance(pipeline, str) else pipeline
         extra = self.retriever.config.model_extra or {}
         self.gen_cfg = GenerationCfg(**extra.get("generation", {}))
@@ -60,6 +61,7 @@ class RAGService:
         self.crag_cfg = CragCfg(**(extra.get("crag") or {}))
         self.engine = QueryEngine(self.retriever, llm=query_llm)
         self._llm = llm
+        self.serving, self.max_retries = serving, max_retries     # serving: switch to the backup model on outages
         from lexrag.graph.rag_graph import build_graph
 
         self.graph = build_graph(self)
@@ -69,7 +71,9 @@ class RAGService:
         if self._llm is None:
             from lexrag.utils.model_loader import ModelLoader
 
-            self._llm = ModelLoader().load_llm(self.llm_cfg.provider, self.llm_cfg.model, self.llm_cfg.temperature)
+            cfg = (self.llm_cfg.provider, self.llm_cfg.model, self.llm_cfg.temperature)
+            self._llm = (ModelLoader().load_serving_llm(*cfg) if self.serving
+                         else ModelLoader().load_llm(*cfg, max_retries=self.max_retries))
         return self._llm
 
     def answer(self, question: str, chat_history: list[BaseMessage] | None = None,

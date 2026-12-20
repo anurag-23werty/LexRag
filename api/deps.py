@@ -41,7 +41,7 @@ def get_service(pipeline: str):
         if pipeline not in _services:
             from lexrag.generation.service import RAGService
 
-            _services[pipeline] = RAGService(pipeline)
+            _services[pipeline] = RAGService(pipeline, serving=True)
         return _services[pipeline]
 
 

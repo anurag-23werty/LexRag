@@ -100,8 +100,7 @@ class Generator:
         from lexrag.utils.model_loader import ModelLoader
 
         self.model = model
-        self.llm = ModelLoader().load_llm(model_name=model, temperature=0.7)
-        self.llm.max_retries = 10
+        self.llm = ModelLoader().load_llm(model_name=model, temperature=0.7, max_retries=10)
 
     def ask(self, kind: str, schema, prompt: str, salt: str):
         key = cache.make_key("synthetic", GEN_VERSION, self.model, kind, prompt, salt)

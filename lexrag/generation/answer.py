@@ -36,8 +36,10 @@ class GenerationStats:
     output_tokens: int = 0
     seconds: float = 0.0
     errors: list[str] = field(default_factory=list)
+    model: str | None = None             # model that actually answered (the backup model during an outage)
 
     def add_usage(self, raw) -> None:
+        self.model = (getattr(raw, "response_metadata", None) or {}).get("model_name") or self.model
         usage = getattr(raw, "usage_metadata", None) or {}
         self.input_tokens += usage.get("input_tokens", 0)
         self.output_tokens += usage.get("output_tokens", 0)

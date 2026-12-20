@@ -79,7 +79,7 @@ def llm_rows(result, service) -> list[dict]:
     gen_model = getattr(service.llm, "model_name", None) if service._llm is not None else None
     rows = []
     if g.llm_calls:
-        rows.append({"stage": "generate", "model": gen_model, "input_tokens": g.input_tokens,
+        rows.append({"stage": "generate", "model": g.model or gen_model, "input_tokens": g.input_tokens,
                      "output_tokens": g.output_tokens, "latency_ms": int(g.seconds * 1000), "ok": not g.errors})
     if q.calls:
         rows.append({"stage": "query", "model": getattr(service.engine._llm, "model_name", None),

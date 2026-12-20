@@ -4,10 +4,14 @@ import json
 from dotenv import load_dotenv
 from lexrag.utils.config_loader import load_config
 from langchain_mistralai import MistralAIEmbeddings
+from groq import APIConnectionError, InternalServerError, RateLimitError
 from langchain_groq import ChatGroq
 from langchain_openai import ChatOpenAI
 from lexrag.logger.custom_logger import GLOBAL_LOGGER as log
 from lexrag.exceptions.custom_exception import DocumentPortalException
+
+GROQ_OUTAGES = (RateLimitError, APIConnectionError, InternalServerError)     # timeouts are connection errors
+
 
 class ApiKeyManager:
     REQUIRED_KEYS = ["MISTRAL_API_KEY"]
@@ -72,7 +76,7 @@ class ModelLoader:
             raise DocumentPortalException("Failed to load embedding model", sys)
     def load_llm(self, provider_key: str | None = None, model_name: str | None = None,
                  temperature: float | None = None, max_tokens: int | None = None,
-                 reasoning_effort: str | None = None):
+                 reasoning_effort: str | None = None, max_retries: int | None = None):
         """
         Load and return the configured LLM model. Arguments override config.yaml (used by pipeline
         configs and by the eval judge, which must be a different model from the generator).
@@ -102,7 +106,7 @@ class ModelLoader:
                 api_key=self.api_key_mgr.get("GROQ_API_KEY"), #type: ignore
                 temperature=temperature,
                 max_tokens=max_tokens,
-                max_retries=4,
+                max_retries=4 if max_retries is None else max_retries,
                 **extra,
             )
 
@@ -121,7 +125,7 @@ class ModelLoader:
                 base_url="https://openrouter.ai/api/v1",
                 temperature=temperature,
                 timeout=llm_config.get("timeout_s", 30),
-                max_retries=llm_config.get("max_retries", 3),
+                max_retries=llm_config.get("max_retries", 3) if max_retries is None else max_retries,
                 extra_body=body,
                 # sent by function_calling; hosts don't list it, so require_parameters would reject them all (404)
                 disabled_params={"parallel_tool_calls": None},
@@ -130,6 +134,18 @@ class ModelLoader:
         else:
             log.error("Unsupported LLM provider", provider=provider)
             raise ValueError(f"Unsupported LLM provider: {provider}")
+
+    def load_serving_llm(self, provider_key: str | None = None, model_name: str | None = None,
+                         temperature: float | None = None):
+        """LLM for the live API: if the main model is rate-limited or down, switch to the backup model at once
+        instead of waiting for the quota to reset. Bad generations (HTTP 400) are not outages and don't switch."""
+        provider_key = provider_key or self.api_key_mgr.default_llm_provider()
+        main_model = model_name or self.config["llm"][provider_key]["model_name"]
+        backup = (self.config.get("serving", {}).get("backup_model") or {}).get(provider_key)
+        if provider_key != "groq" or not backup or backup == main_model:
+            return self.load_llm(provider_key, model_name, temperature)
+        return self.load_llm(provider_key, main_model, temperature, max_retries=0).with_fallbacks(
+            [self.load_llm(provider_key, backup, temperature)], exceptions_to_handle=GROQ_OUTAGES)
 
 
 if __name__ == "__main__":

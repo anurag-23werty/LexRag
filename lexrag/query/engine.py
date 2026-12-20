@@ -170,6 +170,6 @@ def load_query_llm(model: str | None = None):
     qcfg = load_config().get("query_llm", {})
     llm = ModelLoader().load_llm(qcfg.get("provider"), model or qcfg.get("model_name"), temperature=0,
                                  max_tokens=qcfg.get("max_output_tokens", 1024),
-                                 reasoning_effort=qcfg.get("reasoning_effort", "low"))
-    llm.max_retries = qcfg.get("max_retries", 6)
+                                 reasoning_effort=qcfg.get("reasoning_effort", "low"),
+                                 max_retries=qcfg.get("max_retries", 6))
     return llm
