@@ -463,12 +463,13 @@ citation verification later removes.
 
 ## 10. Frontend
 
-A single-page app (`frontend/index.html`, vanilla JS + Tailwind CDN) served by FastAPI.
+A Next.js + TypeScript site (`web/`), exported to static files and served by FastAPI, so there is one container, one origin and no Node process in production.
 
-- **Chat tab:** streamed answers. Citation chips (`Art. 21`) open a popover with the quoted text highlighted inside the full chunk. Image citations show thumbnails. 👍/👎 with an optional reason. A pipeline selector (baseline / full) shows the difference live.
-- **Upload tab:** drag and drop PDFs, see indexing progress, then chat scoped to those uploads.
-- **Eval Lab tab:** the ablation table, a metric chart per pipeline step, per-question drill-down (question → retrieved chunks → answer → judge reasoning), and the judge-calibration κ.
-- A disclaimer banner: *Educational tool, not legal advice.*
+- **Ask:** streamed answers. Each citation (`Art. 21`, `BNS s. 303`) opens the full section beside the answer with the quoted words highlighted; on phones it opens over the answer. Feedback with an optional reason. Method (standard / thorough / basic) and scope (the acts / my documents) selectors.
+- **The acts:** contents, filter and reader for all four acts, with previous/next and a link to the page in the official PDF (`/api/acts`).
+- **Documents:** upload files, see when they are ready, then ask about them.
+- **Test results:** the ablation table with bars, and a question-by-question view of what each version missed. Runs made before a pipeline change are not presented as the live version.
+- "Not legal advice" sits under the question box.
 
 ---
 
@@ -616,7 +617,7 @@ LLmops/
 │   ├── judges/    prompts.py · calibrate.py
 │   ├── run.py     report.py
 ├── api/           main.py · routes/ · deps.py
-├── frontend/      index.html · app.js
+├── web/           Next.js site: app/ (pages) · components/ · lib/
 ├── tests/         unit (chunkers, rrf, metrics, citation_check) · api · fixtures/
 ├── scripts/       download_corpus.py · ingest.py
 ├── .github/workflows/  ci.yml · nightly_eval.yml · cleanup.yml
@@ -643,7 +644,7 @@ LLmops/
 | Object storage | Supabase Storage (`supabase` Python SDK); local-disk store for dev/tests |
 | Eval cross-check | Ragas |
 | Tracing | LangSmith |
-| Frontend | Vanilla JS + Tailwind (CDN) |
+| Frontend | Next.js (static export), TypeScript, plain CSS |
 | CI/CD | GitHub Actions, Docker, Render / HF Spaces |
 | Quality | ruff, pytest, pre-commit, gitleaks |
 
@@ -734,7 +735,7 @@ Estimates assume focused pair-work (you + Claude Code). **Phases 0–6 make up t
 ### Phase 6: API, UI, deploy (Day 2, 17:00–21:00)
 **Tasks**
 - [x] FastAPI (`api/`): `/api/chat` (SSE: pipeline stages, then the verified answer), `/api/upload` (background indexing), `/api/feedback`, `/api/eval/*`, `/api/health`, `/api/stats`. Per-session and per-IP rate limiting.
-- [x] Frontend (`frontend/`): Ask (citation chips → source drawer with the quote highlighted, pipeline and scope selectors, 👍/👎), My documents, Eval lab (ladder table, chart, per-question drill-down, judge κ).
+- [x] Frontend (`web/`): Ask (citations open the full section beside the answer with the quote highlighted, pipeline and scope selectors, 👍/👎), reader for the four acts, Documents, Test results (ladder table, chart, per-question drill-down, judge κ).
 - [x] Multi-stage Dockerfile (uv, reranker baked in, non-root) + `render.yaml` blueprint. *Deploy itself needs the owner's Render/Neon/Supabase accounts (README → Deploy).*
 - [x] `cleanup.yml`: hourly job deleting expired uploads (§8.1).
 - [x] `ci.yml`: ruff + pytest (pgvector service) + retrieval regression gate on the dev split (`evals/gate.yaml`).

@@ -1,0 +1,104 @@
+export type ActId = "constitution" | "bns" | "bnss" | "bsa";
+
+export interface Citation {
+  marker: number;
+  act: string | null;
+  reference: string;
+  ref: string | null;
+  quote: string;
+  match_score: number;
+}
+export interface Answer {
+  answerable: boolean;
+  answer: string;
+  citations: Citation[];
+  confidence: "high" | "medium" | "low";
+  grounded: boolean;
+  dropped_citations: number;
+}
+export interface Source {
+  n: number;
+  chunk_id: number;
+  label: string;
+  ref: string | null;
+  act: string | null;
+  content: string;
+}
+export interface AnswerEvent {
+  message_id: number;
+  answer: Answer;
+  sources: Source[];
+  trace: { route?: string; cached?: boolean; degraded?: string };
+  pipeline: string;
+  latency_ms: number;
+}
+export interface StageEvent {
+  node: string;
+  standalone?: string | null;
+  route?: string;
+  acts?: string[] | null;
+  sub_questions?: string[];
+  attempt?: number;
+  top?: string[];
+  relevant?: number | null;
+  of?: number;
+  query?: string | null;
+}
+
+export interface Entry {
+  slug: string;
+  label: string;
+  title: string;
+}
+export interface Contents {
+  act: ActId;
+  title: string;
+  source_url: string | null;
+  items: (Entry & { group: string })[];
+}
+export interface Provision extends Entry {
+  act: ActId;
+  act_title: string;
+  ref: string;
+  group: string;
+  page: number | null;
+  source_url: string | null;
+  body: string;
+  prev: Entry | null;
+  next: Entry | null;
+}
+
+export interface UploadedDoc {
+  id: number;
+  title: string;
+  status: "indexing" | "ready" | "failed";
+  error: string | null;
+  n_pages: number | null;
+}
+
+export type Metrics = Record<string, number | null | undefined>;
+export interface LadderRow {
+  pipeline: string;
+  run_id: number;
+  description?: string | null;
+  overall: Metrics;
+}
+export interface Ladder {
+  mode: string;
+  split: string;
+  rows: LadderRow[];
+}
+export interface RunResult {
+  qid: string;
+  qtype: string;
+  question: string;
+  reference_answer: string | null;
+  relevant_refs: string[] | null;
+  retrieved_refs: string[] | null;
+  answer: { answer?: string; judge?: { correctness: number; rationale?: string } } | null;
+  metrics: Metrics | null;
+}
+export interface Run {
+  run: { id: number; pipeline: string; mode: string };
+  results: RunResult[];
+}

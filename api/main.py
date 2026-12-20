@@ -1,6 +1,7 @@
-"""LexRAG API + single-page frontend.
+"""LexRAG API, plus the built frontend (web/out, a static Next.js export) when it exists.
 
   uv run uvicorn api.main:app --reload            # http://localhost:8000
+  cd web && npm run dev                           # http://localhost:3000, proxies /api to :8000
 """
 from __future__ import annotations
 
@@ -10,12 +11,11 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from api.routes import chat, documents, evals, feedback, meta, uploads
+from api.routes import acts, chat, documents, evals, feedback, meta, uploads
 
-FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
+FRONTEND = Path(__file__).resolve().parents[1] / "web" / "out"
 
 
 @asynccontextmanager
@@ -32,14 +32,10 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     app = FastAPI(title="LexRAG", version="0.6.0", lifespan=lifespan,
                   description="Cited answers over Indian statutes. Educational tool, not legal advice.")
-    for r in (chat.router, uploads.router, documents.router, feedback.router, evals.router, meta.router):
+    for r in (chat.router, acts.router, uploads.router, documents.router, feedback.router, evals.router, meta.router):
         app.include_router(r, prefix="/api")
-    app.mount("/static", StaticFiles(directory=FRONTEND), name="static")
-
-    @app.get("/", include_in_schema=False)
-    def index():
-        return FileResponse(FRONTEND / "index.html")
-
+    if FRONTEND.is_dir():                           # absent in API-only runs and Python CI
+        app.mount("/", StaticFiles(directory=FRONTEND, html=True), name="web")
     return app
 
 

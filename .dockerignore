@@ -14,3 +14,6 @@ notebooks
 .ruff_cache
 tests
 lexrag.egg-info
+web/node_modules
+web/.next
+web/out

@@ -209,7 +209,9 @@ uv run python -m evals.report                                  # → evals/resul
 ### Run the web app
 
 ```bash
-uv run uvicorn api.main:app --reload          # http://localhost:8000  (Ask · My documents · Eval lab)
+npm --prefix web ci && npm --prefix web run build   # the website (Node 24), once or after changing web/
+uv run uvicorn api.main:app --reload                # http://localhost:8000
+# working on the website: npm --prefix web run dev   # http://localhost:3000, live reload, uses the API on :8000
 # or the production image, with the local database:
 docker compose --profile app up --build
 ```
@@ -220,6 +222,7 @@ docker compose --profile app up --build
 | `POST /api/upload` · `GET /api/uploads` | Upload PDF/TXT/MD (20 MB, 200 pages, 5 per session); indexed in the background, private to the session, deleted after 24 h |
 | `GET /api/chunks/{id}` · `GET /api/documents/{id}/source` | Citation popover text · original document |
 | `POST /api/feedback` | 👍/👎 on an answer |
+| `GET /api/acts` · `/api/acts/{act}` · `/api/acts/{act}/{slug}` | The acts: contents, and one full section with its neighbours |
 | `GET /api/eval/ladder` · `/api/eval/runs/{id}` · `/api/eval/calibration` | Eval Lab data |
 | `GET /api/health` · `/api/stats` · `/api/config` | Health · usage (queries, 👍 rate, p50/p95 latency) · pipelines |
 
@@ -279,7 +282,7 @@ scripts/ask.py               end-to-end answer with citations
 scripts/smoke_generation.py  12-question sanity check (10 in scope, 2 must be refused)
 scripts/cli_chat.py          interactive chat with the v0 pipeline
 api/                  FastAPI app: chat (SSE), uploads, documents, feedback, eval routes, rate limiting
-frontend/             single-page app (vanilla JS, no build step)
+web/                  website: Next.js + TypeScript, exported as static files that FastAPI serves
 evals/                test set, metrics, LLM judge + calibration, runner, report, CI gate (see evals/README.md)
 scripts/cleanup_uploads.py   delete uploads older than 24 h (hourly in CI)
 Dockerfile · render.yaml · .github/workflows/   image, Render blueprint, CI + cleanup

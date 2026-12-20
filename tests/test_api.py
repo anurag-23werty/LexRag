@@ -167,3 +167,48 @@ def test_eval_routes(client):
     lad = client.get("/api/eval/ladder", params={"mode": "retrieval"}).json()
     assert lad["mode"] == "retrieval" and isinstance(lad["rows"], list)
     assert client.get("/api/eval/runs/999999999").status_code == 404
+
+
+def test_acts_reader_serves_whole_provisions_and_never_uploads(client, monkeypatch):
+    from sqlalchemy import text as sql
+
+    from api.routes import acts
+    from lexrag.db import repo
+    from lexrag.db.session import get_engine
+
+    version, owner = f"test_acts_{uuid.uuid4().hex[:8]}@v0", sid()
+    repo.ensure_session(owner)
+    repeated = "and this sentence is long enough to be an overlap"
+    rows = [("statute", 1, "bns/section-1", f"Section 1. Short title (part 1 of 2)\n(1) First clause {repeated}"),
+            ("statute", 2, "bns/section-1", f"Section 1. Short title (part 2 of 2)\n{repeated} of two parts."),
+            ("statute", 3, "bns/section-2", "Section 2. Definitions\nIn this Sanhita—"),
+            ("upload", 4, "bns/section-3", "Section 3. Private\nsecret")]
+    insert_doc = sql("INSERT INTO documents (doc_type, title, source_url, session_id) "
+                     "VALUES (:t, 'Test Act', 'https://example.org/a.pdf', :s) RETURNING id")
+    insert_chunk = sql("INSERT INTO chunks (document_id, index_version, content, act, page, content_hash, refs, ordinal, "
+                       "is_parent) VALUES (:d, :v, :c, 'bns', 7, :h, ARRAY[:r], :o, true)")
+    with get_engine().begin() as conn:
+        docs = {k: conn.execute(insert_doc, {"t": k, "s": s}).scalar_one() for k, s in (("statute", None), ("upload", owner))}
+        for kind, n, ref, content in rows:
+            conn.execute(insert_chunk, {"d": docs[kind], "v": version, "c": content, "h": f"h{n}", "r": ref, "o": n})
+    try:
+        monkeypatch.setattr(acts, "_corpus", acts._load(version))
+        assert client.get("/api/acts").json()["acts"][0]["provisions"] == 2
+        assert [i["label"] for i in client.get("/api/acts/bns").json()["items"]] == ["Section 1", "Section 2"]
+        p = client.get("/api/acts/bns/section-1").json()
+        assert p["title"] == "Short title" and p["body"] == f"(1) First clause {repeated} of two parts."
+        assert p["prev"] is None and p["next"]["slug"] == "section-2"
+        assert client.get("/api/acts/bns/section-3").status_code == 404             # someone's upload
+        assert client.get("/api/acts/ipc").status_code == 404
+    finally:
+        with get_engine().begin() as conn:
+            conn.execute(sql("DELETE FROM documents WHERE id = ANY(:ids)"), {"ids": list(docs.values())})
+
+
+def test_chapter_headings_are_readable():
+    from api.routes.acts import _group
+
+    assert _group("The Constitution of India › Part V (THE UNION) › Chapter I (THE EXECUTIVE) › Article 52",
+                  "constitution") == "Part V: The Union, Chapter I: The executive"
+    assert _group("BNS › Chapter XIV (Of False Evidence And Offences Against Public) › Section 227", "bns") \
+        == "Chapter XIV: Of false evidence and offences against public justice"

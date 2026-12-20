@@ -1,0 +1,127 @@
+"use client";
+import { Fragment, useState, type FormEvent, type ReactNode } from "react";
+import { postJSON } from "@/lib/api";
+import { shortCite } from "@/lib/acts";
+import type { AnswerEvent, Citation } from "@/lib/types";
+
+type Open = (data: AnswerEvent, c: Citation, from: HTMLElement) => void;
+
+/** Turns "[1]", "[1, 4]" and "[1][4]" into the sections they cite, and drops **bold** markers the model sometimes adds. */
+function inline(text: string, data: AnswerEvent, open: Open): ReactNode[] {
+  return text.replace(/\*\*/g, "").split(/\s*((?:\[\d+(?:\s*,\s*\d+)*\]\s*)+)/).map((piece, i) => {
+    if (i % 2 === 0) return piece;
+    const cites: Citation[] = [];
+    for (const n of piece.match(/\d+/g) ?? []) {
+      const c = data.answer.citations.find((x) => x.marker === Number(n));
+      if (c && !cites.some((x) => x.reference === c.reference)) cites.push(c);
+    }
+    return (
+      <Fragment key={i}>
+        {cites.map((c, j) => (
+          <Fragment key={j}>
+            {j ? ", " : " "}
+            <button type="button" className="cite" onClick={(e) => open(data, c, e.currentTarget)} title={`Open ${c.reference}`}>
+              {shortCite(c.reference)}
+            </button>
+          </Fragment>
+        ))}{" "}
+      </Fragment>
+    );
+  });
+}
+
+function Prose({ data, open }: { data: AnswerEvent; open: Open }) {
+  const refused = !data.answer.answerable;
+  const text = /^The provided sources do not cover this\.?$/.test(data.answer.answer.trim())
+    ? "Nothing in the text that was searched answers this question, so there is no answer to give."
+    : data.answer.answer;
+  const out: ReactNode[] = [];
+  let items: string[] = [];
+  const flush = () => {
+    if (items.length) out.push(<ul key={out.length}>{items.map((t, i) => <li key={i}>{inline(t, data, open)}</li>)}</ul>);
+    items = [];
+  };
+  for (const line of text.split("\n")) {
+    const bullet = /^\s*[-*•]\s+(.*)/.exec(line)?.[1];
+    if (bullet) items.push(bullet);
+    else {
+      flush();
+      if (line.trim()) out.push(<p key={out.length}>{inline(line, data, open)}</p>);
+    }
+  }
+  flush();
+  return <div className={refused ? "prose refused" : "prose"}>{out}</div>;
+}
+
+function verdict({ answer: a, pipeline, trace }: AnswerEvent): string | null {
+  if (trace.route === "chitchat") return null;
+  if (!a.answerable) return null; // the refusal text says it
+  if (!a.citations.length)
+    return pipeline === "baseline" ? "The basic method does not quote its sources. Check this answer yourself." : "This answer has no quote to back it up. Check it before relying on it.";
+  if (a.dropped_citations) return "One or more quotes did not match the source and were removed. Read the sections before relying on this.";
+  if (!a.grounded) return "Part of this answer has no quote behind it. Read the sections before relying on it.";
+  return null;
+}
+
+function Feedback({ id }: { id: number }) {
+  const [step, setStep] = useState<"ask" | "why" | "sent">("ask");
+  const [error, setError] = useState("");
+  const send = async (rating: 1 | -1, reason: string | null) => {
+    try {
+      await postJSON("/api/feedback", { message_id: id, rating, reason });
+      setStep("sent");
+    } catch {
+      setError("Feedback was not saved. Try again.");
+    }
+  };
+  const submit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    void send(-1, String(new FormData(e.currentTarget).get("why") ?? "").trim().slice(0, 500) || null);
+  };
+  return (
+    <div className="feedback" aria-live="polite">
+      {step === "ask" && (
+        <>
+          <button type="button" className="plain" onClick={() => send(1, null)}>Helpful</button>
+          <button type="button" className="plain" onClick={() => setStep("why")}>Not helpful</button>
+        </>
+      )}
+      {step === "why" && (
+        <form onSubmit={submit}>
+          <label>
+            What was wrong? (optional)
+            <input name="why" maxLength={500} autoFocus autoComplete="off" />
+          </label>
+          <button type="submit" className="second">Send feedback</button>
+        </form>
+      )}
+      {step === "sent" && <span>Feedback sent.</span>}
+      {error && <span className="bad">{error}</span>}
+    </div>
+  );
+}
+
+export function AnswerView({ data, open }: { data: AnswerEvent; open: Open }) {
+  const v = verdict(data);
+  const { citations } = data.answer;
+  return (
+    <>
+      <Prose data={data} open={open} />
+      {v && <p className="verdict warn">{v}</p>}
+      {citations.length > 0 && (
+        <section className="quotes">
+          <h3>{data.answer.grounded ? "Quoted from, and checked against the source" : "Quoted from"}</h3>
+          <ul>
+            {citations.map((c, i) => (
+              <li key={i}>
+                <button type="button" className="cite" onClick={(e) => open(data, c, e.currentTarget)}>{c.reference}</button>
+                <q>{c.quote}</q>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <Feedback id={data.message_id} />
+    </>
+  );
+}
