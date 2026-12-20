@@ -1,0 +1,20 @@
+# Engineering findings
+
+Notes from building and testing LexRAG before the switch to Cohere reranking.
+
+- **Reranker memory and accuracy.** The int8 ONNX reranker quantizes activations over the whole batch, so a
+  passage's score depended on its batch-mates, and one 30-passage batch peaked at ~400 MiB. Scoring one passage
+  per run cut the container peak from 505 to 309 MiB (it now fits a 512 MB free tier), with equal or better
+  recall and about 2× faster reranking.
+- **Where the latency really goes.** Per-stage timings showed retrieval takes ~1 s locally (rerank 0.4 s) while
+  generation's median is 0.9 s but its tail reaches 55 s: free-tier per-minute token limits and retries after
+  failed structured output. Reranking 20 candidates instead of 30 cut rerank time 29% *and* raised recall@5
+  (88.4 → 90.2): fewer, better candidates give the cross-encoder fewer chances to promote a wrong one. A smaller
+  reranker (TinyBERT) was measured and rejected (recall@5 81.5). Repeated first-turn questions are now served from
+  a cache, and the embedding tokenizer is baked into the image so cold starts don't download it.
+- **Graceful degradation.** When the embedding API failed (HTTP 402), every question failed. Now hybrid retrieval
+  falls back to keyword search + reranking and marks the answer as degraded; permanent HTTP errors fail in 0.5 s
+  instead of ~90 s of retries; evals keep the fallback off so an outage can't silently lower the numbers.
+- **Silent eval corruption.** Provider rate-limit errors were being caught as "bad output" and turned into
+  "not covered" refusals, which made one pipeline look like it refused 84% of questions. Rate limits now abort
+  the eval run (and show a "try again" message in the app) instead of being recorded as answers.
