@@ -11,7 +11,7 @@ from lexrag.exceptions.custom_exception import DocumentPortalException
 
 class ApiKeyManager:
     REQUIRED_KEYS = ["MISTRAL_API_KEY"]
-    LLM_KEYS = ["OPENROUTER_API_KEY", "GROQ_API_KEY"]     # at least one; the first one present is the default provider
+    LLM_KEYS = ["GROQ_API_KEY", "OPENROUTER_API_KEY"]     # at least one; the first one present is the default provider
     def __init__(self):
         self.api_keys = {}
         raw = os.getenv("apikeyliveclass")
@@ -45,8 +45,8 @@ class ApiKeyManager:
             raise KeyError(f"API key for {key} is missing")
         return val
     def default_llm_provider(self) -> str:
-        """LLM_PROVIDER if set, else OpenRouter when its key is present, else Groq."""
-        return os.getenv("LLM_PROVIDER") or ("openrouter" if self.api_keys.get("OPENROUTER_API_KEY") else "groq")
+        """LLM_PROVIDER if set, else Groq (free tier) when its key is present, else OpenRouter (paid)."""
+        return os.getenv("LLM_PROVIDER") or ("groq" if self.api_keys.get("GROQ_API_KEY") else "openrouter")
 
 
 class ModelLoader:

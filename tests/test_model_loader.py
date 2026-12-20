@@ -16,13 +16,13 @@ def env(monkeypatch):
     return monkeypatch
 
 
-def test_provider_defaults_to_openrouter_when_its_key_is_set(env):
-    env.setenv("GROQ_API_KEY", "g-test")
-    assert ModelLoader().api_key_mgr.default_llm_provider() == "groq"
+def test_free_provider_is_the_default_and_paid_is_opt_in(env):
     env.setenv("OPENROUTER_API_KEY", "o-test")
     assert ModelLoader().api_key_mgr.default_llm_provider() == "openrouter"
-    env.setenv("LLM_PROVIDER", "groq")
+    env.setenv("GROQ_API_KEY", "g-test")
     assert ModelLoader().api_key_mgr.default_llm_provider() == "groq"
+    env.setenv("LLM_PROVIDER", "openrouter")
+    assert ModelLoader().api_key_mgr.default_llm_provider() == "openrouter"
 
 
 def test_some_llm_key_is_required(env):

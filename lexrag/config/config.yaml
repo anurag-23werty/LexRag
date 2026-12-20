@@ -18,7 +18,7 @@ ingestion:
     structure_aware: {max_chars: 2500}
     parent_child:    {child_size: 500, child_overlap: 100, parent_max_chars: 4000}
 
-llm:                             # default: openrouter when OPENROUTER_API_KEY is set, else groq (LLM_PROVIDER overrides)
+llm:                             # default: groq when GROQ_API_KEY is set, else openrouter (LLM_PROVIDER overrides)
   openrouter:
     provider: "openrouter"
     model_name: "openai/gpt-oss-20b"

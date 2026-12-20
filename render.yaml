@@ -19,9 +19,9 @@ services:
       # `full` adds query planning and CRAG (up to ~6 calls); switch once the end-to-end eval shows it is worth it.
       - key: LEXRAG_DEFAULT_PIPELINE
         value: production
-      - key: OPENROUTER_API_KEY    # LLM provider; without it the app falls back to GROQ_API_KEY
+      - key: GROQ_API_KEY          # LLM provider (free tier)
         sync: false
-      - key: GROQ_API_KEY          # optional
+      - key: OPENROUTER_API_KEY    # optional paid alternative: also set LLM_PROVIDER=openrouter
         sync: false
       - key: MISTRAL_API_KEY
         sync: false
