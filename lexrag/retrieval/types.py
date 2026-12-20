@@ -40,9 +40,9 @@ def row_to_chunk(row) -> RetrievedChunk:
 
 
 def filter_sql(filters: Filters | None) -> tuple[str, dict]:
-    """Extra WHERE clauses for metadata filters."""
-    if not filters:
-        return "", {}
+    """Extra WHERE clauses for metadata filters. Uploads share the index with the law texts, so every search is
+    scoped: one session's uploads, or (without a session_id) the public corpus only."""
+    filters = filters or Filters()
     clauses, params = [], {}
     if filters.acts:
         clauses.append("c.act = ANY(:acts)")
@@ -50,4 +50,6 @@ def filter_sql(filters: Filters | None) -> tuple[str, dict]:
     if filters.session_id:
         clauses.append("c.document_id IN (SELECT id FROM documents WHERE session_id = :session_id)")
         params["session_id"] = filters.session_id
+    else:
+        clauses.append("c.document_id IN (SELECT id FROM documents WHERE session_id IS NULL)")
     return "".join(f" AND {c}" for c in clauses), params

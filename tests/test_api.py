@@ -146,6 +146,18 @@ def test_upload_indexing_and_privacy(client):
     assert client.get(f"/api/chunks/{chunk_id}", params={"session_id": s}).status_code == 200
     assert client.get(f"/api/chunks/{chunk_id}", params={"session_id": other}).status_code == 404   # private
     assert client.get(f"/api/chunks/{chunk_id}").status_code == 404
+
+    # search: only the owner's "uploads" scope may find it; the law scope and other sessions must not
+    from lexrag.retrieval.dense import dense_search
+    from lexrag.retrieval.sparse import sparse_search
+    from lexrag.retrieval.types import Filters
+
+    def found(filters):
+        return (len(sparse_search("tenant rent", "test_upload@v0", 5, filters)),
+                len(dense_search([0.001] * 1024, "test_upload@v0", 5, filters)))
+    assert min(found(Filters(session_id=s))) > 0
+    for filters in (None, Filters(), Filters(session_id=other)):
+        assert found(filters) == (0, 0), f"private upload leaked with {filters}"
     with get_engine().begin() as conn:
         conn.execute(sql("DELETE FROM documents WHERE id = :d"), {"d": doc_id})
 
