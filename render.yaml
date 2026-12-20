@@ -27,5 +27,9 @@ services:
         sync: false
       - key: COHERE_API_KEY        # reranking (free trial key); without it reranking runs on the CPU (~36 s)
         sync: false
+      - key: FIREBASE_PROJECT_ID   # sign-in with Google (optional, see docs/DEPLOY.md)
+        sync: false
+      - key: FIREBASE_API_KEY      # public web key, not a secret
+        sync: false
       - key: DATABASE_URL          # Neon connection string (postgres://… is converted automatically)
         sync: false

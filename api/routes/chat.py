@@ -24,6 +24,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from api.auth import User, open_session
 from api.deps import check_session_id, client_ip, get_service, get_settings, limiter
 from lexrag.db import repo
 from lexrag.generation.citation_check import label_for_ref
@@ -103,16 +104,16 @@ def cacheable(result) -> bool:
 
 
 @router.post("/chat")
-def chat(req: ChatRequest, request: Request):
+def chat(req: ChatRequest, request: Request, user: User):
     settings = get_settings()
     session_id = check_session_id(req.session_id)
     pipeline = req.pipeline or settings.default_pipeline
     if pipeline not in settings.pipelines:
         raise HTTPException(422, f"pipeline must be one of {settings.pipelines}")
-    limiter.check(f"s:{session_id}", *settings.session_limit)
+    limiter.check(f"u:{user}" if user else f"s:{session_id}", *settings.session_limit)
     limiter.check(f"ip:{client_ip(request)}", *settings.ip_limit)
 
-    repo.ensure_session(session_id)
+    open_session(session_id, user)
     chat_history = repo.history(session_id, settings.history_turns)
     filters = Filters(session_id=session_id) if req.scope == "uploads" else None
     trace_id = uuid.uuid4().hex

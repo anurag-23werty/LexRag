@@ -14,9 +14,57 @@ MAX_AGE_HOURS = 24
 NOT_EXPIRED = f"(d.doc_type <> 'upload' OR d.created_at > now() - interval '{MAX_AGE_HOURS} hours')"
 
 
-def ensure_session(session_id: str) -> None:
+def ensure_session(session_id: str, user_id: str | None = None) -> bool:
+    """Create the session if needed; a signed-out session joins the account that uses it.
+    False if it belongs to someone else."""
     with get_engine().begin() as conn:
-        conn.execute(text("INSERT INTO sessions (id) VALUES (:id) ON CONFLICT DO NOTHING"), {"id": session_id})
+        if user_id is not None:
+            conn.execute(text("INSERT INTO users (id) VALUES (:u) ON CONFLICT DO NOTHING"), {"u": user_id})
+        owner = conn.execute(text("""
+            INSERT INTO sessions (id, user_id) VALUES (:id, :u)
+            ON CONFLICT (id) DO UPDATE SET user_id = coalesce(sessions.user_id, EXCLUDED.user_id)
+            RETURNING user_id"""), {"id": session_id, "u": user_id}).scalar_one()
+    return owner == user_id
+
+
+def session_owner(session_id: str) -> str | None:
+    with get_engine().connect() as conn:
+        return conn.execute(text("SELECT user_id FROM sessions WHERE id = :id"), {"id": session_id}).scalar()
+
+
+def user_sessions(user_id: str) -> list[str]:
+    with get_engine().connect() as conn:
+        return list(conn.execute(text("SELECT id FROM sessions WHERE user_id = :u"), {"u": user_id}).scalars())
+
+
+def conversations(user_id: str, limit: int = 200) -> list[dict]:
+    """Newest first, titled by their first question."""
+    with get_engine().connect() as conn:
+        rows = conn.execute(text("""
+            SELECT s.id, (array_agg(left(m.content, 200) ORDER BY m.id) FILTER (WHERE m.role = 'user'))[1] AS title,
+                   count(*) FILTER (WHERE m.role = 'user') AS questions, max(m.created_at) AS updated_at
+            FROM sessions s JOIN messages m ON m.session_id = s.id
+            WHERE s.user_id = :u GROUP BY s.id ORDER BY max(m.id) DESC LIMIT :n"""),
+            {"u": user_id, "n": limit}).mappings().all()
+    return [dict(r) for r in rows]
+
+
+def messages(session_id: str) -> list[dict]:
+    with get_engine().connect() as conn:
+        rows = conn.execute(text("""
+            SELECT id, role, content, answer, pipeline, trace_id, trace, latency_ms FROM messages
+            WHERE session_id = :s ORDER BY id"""), {"s": session_id}).mappings().all()
+    return [dict(r) for r in rows]
+
+
+def delete_session(session_id: str) -> None:
+    with get_engine().begin() as conn:
+        conn.execute(text("DELETE FROM sessions WHERE id = :s"), {"s": session_id})      # messages, feedback cascade
+
+
+def delete_user(user_id: str) -> None:
+    with get_engine().begin() as conn:
+        conn.execute(text("DELETE FROM users WHERE id = :u"), {"u": user_id})            # sessions cascade
 
 
 def history(session_id: str, turns: int = 3) -> list[BaseMessage]:
@@ -40,10 +88,11 @@ def add_message(session_id: str, role: str, content: str, *, answer: dict | None
              "trace": json.dumps(trace, default=str) if trace is not None else None, "lat": latency_ms}).scalar_one()
 
 
-def add_feedback(message_id: int, rating: int, reason: str | None) -> bool:
+def add_feedback(message_id: int, rating: int, reason: str | None, user_id: str | None = None) -> bool:
     with get_engine().begin() as conn:
-        ok = conn.execute(text("SELECT 1 FROM messages WHERE id = :m AND role = 'assistant'"),
-                          {"m": message_id}).first()
+        ok = conn.execute(text("""SELECT 1 FROM messages m JOIN sessions s ON s.id = m.session_id
+                                  WHERE m.id = :m AND m.role = 'assistant'
+                                    AND (s.user_id IS NULL OR s.user_id = :u)"""), {"m": message_id, "u": user_id}).first()
         if not ok:
             return False
         conn.execute(text("INSERT INTO feedback (message_id, rating, reason) VALUES (:m, :r, :why)"),

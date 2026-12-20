@@ -25,6 +25,12 @@ export function sessionId(): string {
   }
   return current;
 }
+/** Continue a saved conversation: the Ask page picks both up when it opens. */
+export function openSession(id: string, thread: unknown[]): void {
+  current = id;
+  write("lexrag.session", id);
+  write("lexrag.thread", JSON.stringify(thread));
+}
 export function newSession(): void {
   current = null;
   write("lexrag.session", null);

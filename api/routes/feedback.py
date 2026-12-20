@@ -5,6 +5,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, Field
 
+from api.auth import User
 from lexrag.db import repo
 
 router = APIRouter()
@@ -17,7 +18,7 @@ class FeedbackRequest(BaseModel):
 
 
 @router.post("/feedback", status_code=204)
-def feedback(req: FeedbackRequest):
-    if not repo.add_feedback(req.message_id, req.rating, req.reason):
+def feedback(req: FeedbackRequest, user: User):
+    if not repo.add_feedback(req.message_id, req.rating, req.reason, user):
         raise HTTPException(404, "no such assistant message")
     return Response(status_code=204)

@@ -5,7 +5,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, UploadFile
 
-from api.deps import check_session_id, upload_index_versions
+from api.auth import User, check_access, open_session
+from api.deps import upload_index_versions
 from lexrag.db import repo
 from lexrag.ingestion import uploads
 from lexrag.ingestion.uploads import index as index_upload
@@ -15,10 +16,9 @@ router = APIRouter()
 
 
 @router.post("/upload", status_code=202)
-async def upload(background: BackgroundTasks, session_id: Annotated[str, Form()],
+async def upload(background: BackgroundTasks, user: User, session_id: Annotated[str, Form()],
                  files: Annotated[list[UploadFile], File()]):
-    check_session_id(session_id)
-    repo.ensure_session(session_id)
+    open_session(session_id, user)
     store, accepted, rejected = get_store(), [], []
     for f in files:
         data = await f.read(uploads.MAX_BYTES + 1)
@@ -35,6 +35,6 @@ async def upload(background: BackgroundTasks, session_id: Annotated[str, Form()]
 
 
 @router.get("/uploads")
-def list_uploads(session_id: str):
-    check_session_id(session_id)
+def list_uploads(session_id: str, user: User):
+    check_access(session_id, user)
     return {"documents": repo.session_uploads(session_id)}

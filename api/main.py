@@ -14,7 +14,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
-from api.routes import acts, chat, documents, evals, feedback, meta, uploads
+from api.routes import account, acts, chat, documents, evals, feedback, meta, uploads
 from lexrag.logger.custom_logger import GLOBAL_LOGGER as log
 
 FRONTEND = Path(__file__).resolve().parents[1] / "web" / "out"
@@ -56,7 +56,8 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     app = FastAPI(title="LexRAG", version="0.6.0", lifespan=lifespan,
                   description="Cited answers over Indian statutes. Educational tool, not legal advice.")
-    for r in (chat.router, acts.router, uploads.router, documents.router, feedback.router, evals.router, meta.router):
+    for r in (chat.router, acts.router, uploads.router, documents.router, feedback.router, evals.router, meta.router,
+              account.router):
         app.include_router(r, prefix="/api")
     if FRONTEND.is_dir():                           # absent in API-only runs and Python CI
         app.mount("/", StaticFiles(directory=FRONTEND, html=True), name="web")

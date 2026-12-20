@@ -4,6 +4,7 @@ import os
 
 from fastapi import APIRouter
 
+from api.auth import firebase_config
 from api.deps import get_settings
 from lexrag.db import repo
 
@@ -32,6 +33,6 @@ def config():
     from lexrag.retrieval.pipeline import load_config_dict
 
     s = get_settings()
-    return {"default_pipeline": s.default_pipeline,
+    return {"auth": firebase_config(), "default_pipeline": s.default_pipeline,
             "pipelines": [{"name": p, "description": load_config_dict(p).get("description", "")} for p in s.pipelines],
             "rate_limit": {"messages": s.session_limit[0], "window_s": s.session_limit[1]}}

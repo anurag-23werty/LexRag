@@ -23,7 +23,15 @@ for now; Supabase Storage is supported for durable uploads ([roadmap](ROADMAP.md
 3. **Optional, durable uploads:** create a Supabase project, run
    `STORAGE_BACKEND=supabase uv run python -m lexrag.storage.supabase_store` to create the private buckets, then
    set `STORAGE_BACKEND=supabase`, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` on Render.
-4. **Optional, CI secrets** (retrieval gate): `EVAL_DATABASE_URL` (Neon),
+4. **Optional, sign-in with Google (Firebase).** Without these settings the site has no accounts.
+   1. In the [Firebase console](https://console.firebase.google.com), create a project. Google Analytics isn't needed.
+   2. **Authentication → Get started → Sign-in method → Google → Enable**, choose a support email, save.
+   3. **Authentication → Settings → Authorized domains → Add domain**: `lexrag-kn8r.onrender.com` (no `https://`).
+   4. **Project settings (gear) → General → Your apps → Web (`</>`)**: register an app, without Firebase Hosting. Copy
+      `projectId` and `apiKey` from the code it shows.
+   5. Set `FIREBASE_PROJECT_ID` and `FIREBASE_API_KEY` on Render (and in `.env` to try it locally). Both are public
+      values that every visitor's browser receives. No service account or private key is needed.
+5. **Optional, CI secrets** (retrieval gate): `EVAL_DATABASE_URL` (Neon),
    `MISTRAL_API_KEY`, `GROQ_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`.
 
 CI (`.github/workflows/ci.yml`) runs ruff and pytest against a pgvector service, builds the website, then a retrieval regression gate

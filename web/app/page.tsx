@@ -4,7 +4,8 @@ import { AnswerView } from "@/components/Answer";
 import { Provision } from "@/components/Provision";
 import { Statute } from "@/components/Statute";
 import { ACTS, splitRef } from "@/lib/acts";
-import { chat, getJSON } from "@/lib/api";
+import { chat, del, getJSON } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { newSession, read, sessionId, write } from "@/lib/session";
 import type { ActId, AnswerEvent, Citation, StageEvent } from "@/lib/types";
 
@@ -82,6 +83,8 @@ export default function Ask() {
   const [page, setPage] = useState<Page>(FIRST_PAGE);
   const [sheet, setSheet] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [stuck, setStuck] = useState(false);
+  const signedIn = useAuth().status === "in";
   const box = useRef<HTMLTextAreaElement>(null);
   const pane = useRef<HTMLElement>(null);
   const close = useRef<HTMLButtonElement>(null);
@@ -192,7 +195,19 @@ export default function Ask() {
       void ask(text);
     }
   };
-  const startOver = () => {
+  const startOver = async () => {
+    setStuck(false);
+    if (!signedIn) {
+      setBusy(true);
+      try {
+        await del(`/api/conversations/${sessionId()}`);
+      } catch {
+        setStuck(true);
+        return;
+      } finally {
+        setBusy(false);
+      }
+    }
     newSession();
     setTurns([]);
     setPage(FIRST_PAGE);
@@ -265,8 +280,10 @@ export default function Ask() {
           </div>
           {confirming && (
             <p className="confirm" role="alert">
-              This clears the conversation and any documents you uploaded.
-              <button type="button" className="second" onClick={startOver}>Clear everything</button>
+              {stuck ? "That didn’t go through, so nothing was deleted. Try again."
+                : signedIn ? "This conversation stays in your account, with its documents until they expire."
+                : "This deletes the conversation and any documents you uploaded."}
+              <button type="button" className="second" disabled={busy} onClick={() => void startOver()}>{signedIn ? "Start a new one" : "Delete and start over"}</button>
               <button type="button" className="plain" onClick={() => setConfirming(false)}>Keep it</button>
             </p>
           )}

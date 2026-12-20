@@ -122,8 +122,9 @@ More detail: [docs/FINDINGS.md](docs/FINDINGS.md).
 |---|---|
 | ![Section 303 of the BNS beside the act's contents](docs/figures/acts.png) | <img src="docs/figures/phone.png" width="260" alt="Article 22 open on a phone with the quoted words highlighted"> |
 
-You can also upload your own PDF, TXT or MD files and ask about them. Only your browser session can search them, and
-they are deleted after 24 hours.
+You can also upload your own PDF, TXT or MD files and ask about them. Only you can search them, and they are
+deleted after 24 hours. Signing in with Google is optional: it keeps your conversations, and one button deletes them all.
+The server stores only an account id, never your name or email.
 
 ## What's next
 
@@ -178,6 +179,8 @@ docker compose --profile app up --build
 | Route | What it does |
 |---|---|
 | `POST /api/chat` | SSE: a `stage` event per pipeline step (route, retrieved provisions, CRAG grades), then the verified `answer` |
+| `GET /api/conversations` · `GET/PUT/DELETE /api/conversations/{id}` | Saved conversations of the signed-in account: list, open, keep, delete |
+| `DELETE /api/me` | Delete the account with all its conversations and documents |
 | `POST /api/upload` · `GET /api/uploads` | Upload PDF/TXT/MD (20 MB, 200 pages, 5 per session); indexed in the background, private to the session, deleted after 24 h |
 | `GET /api/chunks/{id}` · `GET /api/documents/{id}/source` | Cited passage · original document |
 | `POST /api/feedback` | Helpful / not helpful, with an optional reason |

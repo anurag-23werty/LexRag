@@ -83,6 +83,19 @@ def delete_expired(store, max_age_hours: float = MAX_AGE_HOURS) -> int:
     return len(rows)
 
 
+def delete_sessions_uploads(store, session_ids: list[str]) -> None:
+    """Delete every upload of these sessions: files first, then rows, as in delete_expired."""
+    with get_engine().connect() as conn:
+        rows = conn.execute(text("""SELECT id, file_path FROM documents
+                                    WHERE doc_type = 'upload' AND session_id = ANY(:s)"""), {"s": session_ids}).all()
+    if not rows:
+        return
+    if keys := [r.file_path for r in rows if r.file_path]:
+        store.delete("uploads", keys)
+    with get_engine().begin() as conn:
+        conn.execute(text("DELETE FROM documents WHERE id = ANY(:ids)"), {"ids": [r.id for r in rows]})
+
+
 def extract_pages(data: bytes, ext: str) -> list[tuple[int, str]]:
     if ext != ".pdf":
         return [(1, data.decode("utf-8", errors="replace"))]

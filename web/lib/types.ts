@@ -75,6 +75,23 @@ export interface UploadedDoc {
   n_pages: number | null;
 }
 
+export interface SavedConversation {
+  id: string;
+  title: string | null;
+  questions: number;
+  updated_at: string;
+}
+export interface SavedMessage {
+  id: number;
+  role: "user" | "assistant";
+  content: string;
+  answer: Answer | null;
+  pipeline: string;
+  trace_id: string;
+  trace: AnswerEvent["trace"] | null;
+  latency_ms: number | null;
+}
+
 export type Metrics = Record<string, number | null | undefined>;
 export interface LadderRow {
   pipeline: string;

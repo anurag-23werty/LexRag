@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useAuth } from "@/lib/auth";
 
 const PAGES = [
   ["/", "Ask"],
@@ -11,6 +12,7 @@ const PAGES = [
 
 export function Header() {
   const here = usePathname().replace(/\/$/, "") || "/";
+  const { status } = useAuth();
   return (
     <header className="top">
       <Link href="/" className="brand">
@@ -23,6 +25,11 @@ export function Header() {
           </Link>
         ))}
       </nav>
+      {(status === "in" || status === "out") && (
+        <Link href="/account" className="account" aria-current={here === "/account" ? "page" : undefined}>
+          {status === "in" ? "Your account" : "Sign in"}
+        </Link>
+      )}
     </header>
   );
 }

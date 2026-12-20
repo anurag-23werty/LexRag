@@ -51,6 +51,7 @@ def init_db() -> None:
     files = [SCHEMA_PATH, *sorted(MIGRATIONS_DIR.glob("*.sql"))]
     with get_engine().begin() as conn:
         raw = conn.connection.driver_connection  # psycopg: no params → '%' in SQL is not a placeholder
+        raw.execute("SELECT pg_advisory_xact_lock(727269)")   # two servers starting at once take turns, not deadlock
         for f in files:
             raw.execute(f.read_text(encoding="utf-8"))
 
