@@ -123,6 +123,8 @@ class ModelLoader:
                 timeout=llm_config.get("timeout_s", 30),
                 max_retries=llm_config.get("max_retries", 3),
                 extra_body=body,
+                # sent by function_calling; hosts don't list it, so require_parameters would reject them all (404)
+                disabled_params={"parallel_tool_calls": None},
             )
 
         else:

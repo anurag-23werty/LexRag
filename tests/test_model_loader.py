@@ -1,6 +1,7 @@
 """LLM provider selection and OpenRouter request settings. No network."""
 import pytest
 
+from lexrag.model.models import LLMAnswer
 from lexrag.query.llm_call import is_infra_error
 from lexrag.utils import model_loader
 from lexrag.utils.model_loader import ModelLoader
@@ -38,6 +39,13 @@ def test_openrouter_pins_hosts(env, model, reasoning):
     body = llm.extra_body
     assert body["max_tokens"] == 900 and body["reasoning"] == reasoning
     assert body["provider"]["order"] and body["provider"]["allow_fallbacks"] is False
+
+
+def test_function_calling_fallback_sends_only_supported_parameters(env):
+    env.setenv("OPENROUTER_API_KEY", "o-test")
+    chain = ModelLoader().load_llm().with_structured_output(LLMAnswer, method="function_calling", include_raw=True)
+    bound = chain.steps[0].steps__["raw"]
+    assert "parallel_tool_calls" not in bound.kwargs and bound.kwargs["tools"]
 
 
 @pytest.mark.parametrize("msg,infra", [

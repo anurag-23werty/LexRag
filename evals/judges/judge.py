@@ -15,6 +15,7 @@ from __future__ import annotations
 from pydantic import BaseModel, Field
 
 from evals import cache
+from lexrag.query.llm_call import is_infra_error
 
 JUDGE_VERSION = "j1"   # bump when the prompt or schema changes: invalidates cached verdicts
 
@@ -104,7 +105,9 @@ class Judge:
                 self.calls += 1
                 if verdict is not None:
                     break
-            except Exception as e:  # noqa: BLE001 — provider validation errors; try the other decoding path
+            except Exception as e:  # provider validation errors; try the other decoding path
+                if is_infra_error(e):   # outage / out of credit: the other method would only hide the cause
+                    raise
                 last = e
         if verdict is None:
             raise RuntimeError(f"judge failed: {last}")
