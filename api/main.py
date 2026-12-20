@@ -5,8 +5,9 @@
 """
 from __future__ import annotations
 
+import asyncio
 import os
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -14,8 +15,27 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from api.routes import acts, chat, documents, evals, feedback, meta, uploads
+from lexrag.logger.custom_logger import GLOBAL_LOGGER as log
 
 FRONTEND = Path(__file__).resolve().parents[1] / "web" / "out"
+
+
+def delete_expired_uploads() -> None:
+    from lexrag.ingestion.uploads import delete_expired
+    from lexrag.storage import get_store
+
+    try:
+        if n := delete_expired(get_store()):
+            log.info("expired uploads deleted", count=n)
+    except Exception as e:  # noqa: BLE001 — keep serving; expired uploads are already hidden, and the next hour retries
+        log.error("upload cleanup failed", error=str(e)[:300])
+
+
+async def _cleanup_hourly() -> None:
+    """Runs at startup and every hour. A free server that slept catches up when it wakes."""
+    while True:
+        await asyncio.to_thread(delete_expired_uploads)
+        await asyncio.sleep(3600)
 
 
 @asynccontextmanager
@@ -26,7 +46,11 @@ async def lifespan(app: FastAPI):
         from lexrag.db.session import init_db
 
         init_db()                                   # idempotent: schema + migrations
+    cleanup = asyncio.create_task(_cleanup_hourly())
     yield
+    cleanup.cancel()
+    with suppress(asyncio.CancelledError):
+        await cleanup
 
 
 def create_app() -> FastAPI:

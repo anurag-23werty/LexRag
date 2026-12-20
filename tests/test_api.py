@@ -162,6 +162,45 @@ def test_upload_indexing_and_privacy(client):
         conn.execute(sql("DELETE FROM documents WHERE id = :d"), {"d": doc_id})
 
 
+def test_uploads_expire_after_24_hours(client, monkeypatch):
+    from sqlalchemy import text as sql
+
+    from api.main import delete_expired_uploads
+    from lexrag.db import repo
+    from lexrag.db.session import get_engine
+    from lexrag.ingestion import uploads
+    from lexrag.retrieval.sparse import sparse_search
+    from lexrag.retrieval.types import Filters
+
+    class FakeEmbedder:
+        def embed(self, texts):
+            return [[0.001] * 1024 for _ in texts]
+
+    s = sid()
+    ids = [uploads.accept(s, f"{n}.txt", f"{n}: the tenant shall pay rent on the fifth day. ".encode() * 5, client.store)
+           for n in ("old", "new")]
+    for i in ids:
+        uploads.index(i, client.store, ["test_upload@v0"], embedder=FakeEmbedder())
+    old_file = repo.get_document(ids[0])["file_path"]
+    with get_engine().begin() as conn:
+        conn.execute(sql("UPDATE documents SET created_at = now() - interval '25 hours' WHERE id = :i"), {"i": ids[0]})
+
+    # out of reach at once, even if nothing has deleted it yet
+    assert [d["title"] for d in client.get("/api/uploads", params={"session_id": s}).json()["documents"]] == ["new.txt"]
+    assert {c.content[:3] for c in sparse_search("tenant rent", "test_upload@v0", 5, Filters(session_id=s))} == {"new"}
+    assert client.get(f"/api/documents/{ids[0]}/source", params={"session_id": s}).status_code == 404
+
+    monkeypatch.setattr("lexrag.storage.get_store", lambda: client.store)
+    delete_expired_uploads()
+    with get_engine().connect() as conn:
+        assert conn.execute(sql("SELECT id FROM documents WHERE id = ANY(:ids)"), {"ids": ids}).scalars().all() == [ids[1]]
+        assert not conn.execute(sql("SELECT 1 FROM chunks WHERE document_id = :i"), {"i": ids[0]}).first()
+        new_file = conn.execute(sql("SELECT file_path FROM documents WHERE id = :i"), {"i": ids[1]}).scalar_one()
+    assert not client.store.exists("uploads", old_file) and client.store.exists("uploads", new_file)
+    with get_engine().begin() as conn:
+        conn.execute(sql("DELETE FROM documents WHERE id = ANY(:ids)"), {"ids": ids})
+
+
 def test_eval_routes(client):
     assert "runs" in client.get("/api/eval/runs").json()
     lad = client.get("/api/eval/ladder", params={"mode": "retrieval"}).json()

@@ -23,9 +23,9 @@ for now; Supabase Storage is supported for durable uploads ([roadmap](ROADMAP.md
 3. **Optional, durable uploads:** create a Supabase project, run
    `STORAGE_BACKEND=supabase uv run python -m lexrag.storage.supabase_store` to create the private buckets, then
    set `STORAGE_BACKEND=supabase`, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` on Render.
-4. **Optional, CI secrets** (retrieval gate and hourly upload cleanup): `EVAL_DATABASE_URL` (Neon),
+4. **Optional, CI secrets** (retrieval gate): `EVAL_DATABASE_URL` (Neon),
    `MISTRAL_API_KEY`, `GROQ_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`.
 
 CI (`.github/workflows/ci.yml`) runs ruff and pytest against a pgvector service, builds the website, then a retrieval regression gate
 on the dev split (`evals/gate.yaml`): a change that drops recall@5, Hit@5 or MRR below the floors fails the build.
-The gate and the cleanup job skip themselves until their secrets are set.
+The gate skips itself until its secrets are set.

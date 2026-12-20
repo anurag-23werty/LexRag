@@ -53,7 +53,6 @@ class Citation(BaseModel):
     reference: str                       # "Article 21", "Section 103" — derived from the chunk, never the LLM
     ref: str | None                      # stable key, e.g. "bns/section-103"
     quote: str
-    match_score: float                   # 100 = exact substring after normalisation
 
 
 class GroundedAnswer(BaseModel):

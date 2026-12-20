@@ -36,10 +36,10 @@ What's left, in priority order. Each item says why it matters, the plan, and wha
 
 ## 5. Durable uploads and full CI
 - **Why:** the demo stores uploads on the container disk, so they vanish on restart, and the CI retrieval gate
-  and the hourly upload cleanup are skipped until their secrets are set.
+  is skipped until its secrets are set.
 - **Plan:** create a Supabase project, set `STORAGE_BACKEND=supabase` and its keys on Render, and add the GitHub
   secrets (`EVAL_DATABASE_URL`, `MISTRAL_API_KEY`, `GROQ_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`).
-- **Done when:** uploads survive redeploys, expired ones are deleted hourly, and every push runs the
+- **Done when:** uploads survive redeploys and every push runs the
   retrieval gate against the real index.
 
 ## 6. Online evaluation and monitoring

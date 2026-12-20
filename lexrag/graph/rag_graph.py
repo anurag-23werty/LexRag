@@ -120,7 +120,7 @@ def build_graph(svc):
             answer, stats = generate_legacy(svc.llm, state["question"], ctx, state.get("chat_history"))
         else:
             answer, stats = generate_grounded(svc.llm, state["question"], ctx, state.get("chat_history"),
-                                              svc.gen_cfg.structured_method, svc.gen_cfg.min_match)
+                                              svc.gen_cfg.structured_method)
         return {"answer": answer, "stats": stats, "context": ctx, "timings": _time(state, "generate", t)}
 
     def chitchat(state: RAGState) -> dict:

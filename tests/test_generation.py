@@ -7,7 +7,7 @@ from lexrag.generation.citation_check import (
     insert_missing_markers,
     label_for_ref,
     normalise,
-    quote_score,
+    quote_found,
     verify,
 )
 from lexrag.model.models import NOT_COVERED, Citation, LLMAnswer, LLMCitation
@@ -33,11 +33,18 @@ def test_normalise_unifies_quotes_dashes_space():
     assert normalise("  “Child”  means —\n any ") == 'child" means - any'
 
 
-def test_quote_score_exact_fuzzy_and_ellipsis():
-    assert quote_score("shall be punished with death or imprisonment for life", S103) == 100
-    assert quote_score("shall be punished with death or imprisonment for lyfe", S103) >= 90   # copy typo
-    assert quote_score("Whoever commits murder ... liable to fine", S103) == 100
-    assert quote_score("shall be punished with a fine of ten thousand rupees", S103) < 90
+def test_quote_must_match_word_for_word():
+    real = "shall be punished with death or imprisonment for life"
+    assert quote_found(real, S103)
+    assert quote_found("Shall be punished with death, or  imprisonment for the life", S103)        # case, commas, articles
+    assert quote_found("Whoever commits murder ... liable to fine", S103)                         # shown omission
+    # each of these is over 90% similar to the act, and each changes the law
+    long = "whoever commits theft shall be punished with imprisonment for a term which may extend to three years or with fine"
+    for wrong in (long.replace("three", "seven"), long.replace("may", "shall not"), long.replace(" or with", " and with"),
+                  long.replace(" which may extend to", "")):
+        assert not quote_found(wrong, f"(2) {long}, or with both")
+    assert not quote_found("liable to fine ... commits murder", S103)                             # wrong order
+    assert not quote_found("murder ... not ... punished", S103)                                   # stitched from single words
 
 
 def test_label_for_ref():
@@ -56,7 +63,7 @@ def test_verify_keeps_good_drops_bad_and_strips_markers():
                                LLMCitation(source=7, quote="does not exist anywhere at all")])
     v = verify(raw, SOURCES)
     assert [c.marker for c in v.citations] == [1]
-    assert v.citations[0].reference == "Section 103, BNS" and v.citations[0].match_score == 100
+    assert v.citations[0].reference == "Section 103, BNS"
     assert v.dropped == 2
     assert "[1]" in v.answer and "[2]" not in v.answer and "[7]" not in v.answer
     assert v.unsupported_markers == [2, 7]
@@ -77,7 +84,7 @@ def test_verify_rejects_too_short_quotes():
 
 def test_insert_missing_markers_aligns_to_best_sentence():
     cits = [Citation(marker=1, chunk_id=10, act="bns", reference="Section 103, BNS", ref="bns/section-103",
-                     quote="punished with death or imprisonment for life", match_score=100)]
+                     quote="punished with death or imprisonment for life")]
     text, n = insert_missing_markers("Murder is serious. It is punished with death or imprisonment for life.", cits)
     assert n == 1 and text == "Murder is serious. It is punished with death or imprisonment for life [1]."
     assert insert_missing_markers("Already marked [1].", cits) == ("Already marked [1].", 0)

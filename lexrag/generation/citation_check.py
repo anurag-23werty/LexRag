@@ -1,9 +1,9 @@
 """Citation verification (ARCHITECTURE.md §6.1, VERIFY CITATIONS).
 
-Every quote the LLM gives must actually appear in the source it cites. We normalise both sides (case,
-whitespace, quote/dash styles), accept exact substrings, and fall back to fuzzy matching (rapidfuzz
-partial_ratio ≥ threshold) to tolerate small copying differences. Quotes with an ellipsis are checked
-piece by piece. Failing citations are dropped, and [n] markers left without support are removed.
+Every quote the LLM gives must actually appear in the source it cites, word for word: same words, same order.
+Case, spacing, punctuation and a/an/the are ignored, nothing else. A similarity score is not enough for law: "seven
+years" for "three years" in a long quote is 98% similar. Words may be left out only where the quote shows an ellipsis.
+Failing citations are dropped, and [n] markers left without support are removed.
 
 The citation's *reference* ("Section 103, BNS") is derived from the chunk, never taken from the LLM.
 """
@@ -31,17 +31,22 @@ def normalise(s: str) -> str:
     return s.strip().strip('"').strip()
 
 
-def quote_score(quote: str, source: str) -> float:
-    """0–100. 100 = exact substring after normalisation."""
-    src = normalise(source)
-    pieces = [normalise(p).strip(" .,;:") for p in _ELLIPSIS.split(quote)]
-    pieces = [p for p in pieces if p]
-    if not pieces:
-        return 0.0
-    scores = []
+def _words(s: str) -> list[str]:
+    return [w for w in re.findall(r"[^\W_]+", normalise(s)) if w not in ("a", "an", "the")]
+
+
+def quote_found(quote: str, source: str) -> bool:
+    """True if every piece of the quote (split at ellipses) is in the source, in order. See the module docstring."""
+    src, at = f" {' '.join(_words(source))} ", 0
+    pieces = [p for p in map(_words, _ELLIPSIS.split(quote)) if p]
     for piece in pieces:
-        scores.append(100.0 if piece in src else fuzz.partial_ratio(piece, src))
-    return min(scores)
+        if len(piece) < 2:                               # "shall ... not ... pay" could be assembled from anywhere
+            return False
+        at = src.find(f" {' '.join(piece)} ", at)
+        if at < 0:
+            return False
+        at += sum(map(len, piece)) + len(piece)          # continue after this piece
+    return bool(pieces)
 
 
 def label_for_ref(ref: str | None) -> str:
@@ -86,8 +91,7 @@ class Verification:
     unsupported_markers: list[int]
 
 
-def verify(llm_answer: LLMAnswer, sources: list[RetrievedChunk], threshold: float = 90.0,
-           min_words: int = 3) -> Verification:
+def verify(llm_answer: LLMAnswer, sources: list[RetrievedChunk], min_words: int = 3) -> Verification:
     kept: list[Citation] = []
     dropped = 0
     for cit in llm_answer.citations:
@@ -95,16 +99,12 @@ def verify(llm_answer: LLMAnswer, sources: list[RetrievedChunk], threshold: floa
             dropped += 1
             continue
         chunk = sources[cit.source - 1]
-        best_ref, best = None, -1.0
-        for ref, seg in _segments(chunk):
-            score = quote_score(cit.quote, seg)
-            if score > best:
-                best_ref, best = ref, score
-        if best < threshold:
+        match = next((ref for ref, seg in _segments(chunk) if quote_found(cit.quote, seg)), False)
+        if match is False:
             dropped += 1
             continue
-        kept.append(Citation(marker=cit.source, chunk_id=chunk.id, act=chunk.act, reference=label_for_ref(best_ref),
-                             ref=best_ref, quote=cit.quote.strip(), match_score=round(best, 1)))
+        kept.append(Citation(marker=cit.source, chunk_id=chunk.id, act=chunk.act, reference=label_for_ref(match),
+                             ref=match, quote=cit.quote.strip()))
 
     supported = {c.marker for c in kept}
     unsupported: list[int] = []

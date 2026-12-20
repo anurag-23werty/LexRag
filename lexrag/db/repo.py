@@ -8,6 +8,11 @@ from sqlalchemy import text
 
 from lexrag.db.session import get_engine
 
+# Uploads are promised to last 24 hours. Every query that can return one uses this condition (documents aliased as d),
+# so an expired file is out of reach even before it is deleted.
+MAX_AGE_HOURS = 24
+NOT_EXPIRED = f"(d.doc_type <> 'upload' OR d.created_at > now() - interval '{MAX_AGE_HOURS} hours')"
+
 
 def ensure_session(session_id: str) -> None:
     with get_engine().begin() as conn:
@@ -59,26 +64,27 @@ def log_llm_calls(trace_id: str, rows: list[dict]) -> None:
 
 def get_chunk(chunk_id: int) -> dict | None:
     with get_engine().connect() as conn:
-        r = conn.execute(text("""
+        r = conn.execute(text(f"""
             SELECT c.id, c.document_id, c.content, c.refs, c.structure_path, c.act, c.page, c.context_prefix,
                    d.session_id, d.title, d.doc_type
-            FROM chunks c JOIN documents d ON d.id = c.document_id WHERE c.id = :id"""), {"id": chunk_id}).mappings().first()
+            FROM chunks c JOIN documents d ON d.id = c.document_id WHERE c.id = :id
+              AND {NOT_EXPIRED}"""), {"id": chunk_id}).mappings().first()
     return dict(r) if r else None
 
 
 def get_document(doc_id: int) -> dict | None:
     with get_engine().connect() as conn:
-        r = conn.execute(text("""
+        r = conn.execute(text(f"""
             SELECT id, session_id, doc_type, act, title, source_url, file_path, status, error, n_chunks, n_pages,
-                   created_at FROM documents WHERE id = :id"""), {"id": doc_id}).mappings().first()
+                   created_at FROM documents d WHERE id = :id AND {NOT_EXPIRED}"""), {"id": doc_id}).mappings().first()
     return dict(r) if r else None
 
 
 def session_uploads(session_id: str) -> list[dict]:
     with get_engine().connect() as conn:
-        rows = conn.execute(text("""
-            SELECT id, title, status, error, n_chunks, n_pages, created_at FROM documents
-            WHERE session_id = :s AND doc_type = 'upload' ORDER BY id"""), {"s": session_id}).mappings().all()
+        rows = conn.execute(text(f"""
+            SELECT id, title, status, error, n_chunks, n_pages, created_at FROM documents d
+            WHERE session_id = :s AND doc_type = 'upload' AND {NOT_EXPIRED} ORDER BY id"""), {"s": session_id}).mappings().all()
     return [dict(r) for r in rows]
 
 

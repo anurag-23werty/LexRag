@@ -37,8 +37,8 @@ It is for study, not legal advice.
 
 ![Article 22 with the quoted words being highlighted. A quote found in the article is kept, one that isn't there is removed.](docs/figures/quote-check.svg)
 
-A quote must appear in the cited section, allowing only small copying differences (a fuzzy match of at least 90). Quotes
-that fail are dropped along with their markers. If none pass, the answer is written once more. The section number shown
+A quote must appear in the cited section word for word. A similarity score isn't enough for law: change "three years" to
+"seven years" in a long quote and it is still 98% similar. Quotes that fail are dropped along with their markers. If none pass, the answer is written once more. The section number shown
 to you always comes from the database, so the model can't invent one.
 
 ### How the law is indexed
@@ -109,6 +109,8 @@ The full tables are in [evals/results/latest.md](evals/results/latest.md).
   refuse 84% of questions. Now they stop the test run.
 - **A privacy bug, found and fixed.** Searching the law could return another visitor's uploaded file. Searches are now
   limited to the public acts or your own uploads, with tests that guard it.
+- **"Similar" is not "the same".** Quotes used to pass at 90% similarity, so a changed number or a dropped clause could
+  slip through. In 181 real quotes, the word-for-word rule rejected four, and all four had silently left out words.
 - **Plan for outages.** If the embedding service fails, search falls back to keywords. If Groq limits requests, a second
   model answers.
 
@@ -197,10 +199,10 @@ uv run python scripts/retrieve.py "right to life" --pipelines baseline,full   # 
 The punishment for murder is death or imprisonment for life, and the offender is also liable to a fine [1].
 
 answerable=True  grounded=True  confidence=high  citations=1  dropped=0
-  [1] Section 103, BNS   match=100.0  "Whoever commits murder shall be punished with death or imprisonment for life, and [...]"
+  [1] Section 103, BNS   "Whoever commits murder shall be punished with death or imprisonment for life, and [...]"
 ```
 
-Every quote is checked against the cited source (exact, then fuzzy ≥ 90); the reference ("Section 103, BNS")
+Every quote is checked word for word against the cited source; the reference ("Section 103, BNS")
 comes from the chunk, never from the model. Questions the sources don't cover get *"The provided sources do not
 cover this."*
 
@@ -240,8 +242,8 @@ scripts/cli_chat.py          interactive chat with the v0 pipeline
 api/                  FastAPI app: chat (SSE), uploads, documents, feedback, eval routes, rate limiting
 web/                  website: Next.js + TypeScript, exported as static files that FastAPI serves
 evals/                test set, metrics, LLM judge + calibration, runner, report, CI gate (see evals/README.md)
-scripts/cleanup_uploads.py   delete uploads older than 24 h (hourly in CI)
-Dockerfile · render.yaml · .github/workflows/   image, Render blueprint, CI + cleanup
+scripts/cleanup_uploads.py   delete uploads older than 24 h by hand (the API does it hourly)
+Dockerfile · render.yaml · .github/workflows/   image, Render blueprint, CI
 docs/                 roadmap, deployment guide, figures
 tests/                pytest suite
 ```

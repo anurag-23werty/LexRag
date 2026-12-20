@@ -2,7 +2,8 @@
 
 Uploads are scoped to a session (documents.session_id): retrieval with scope='uploads' filters to them, and
 statute questions never see another user's files. Chunks are written into every index version the served
-pipelines search, so any pipeline can answer from them. Files expire after 24h (scripts/cleanup_uploads.py).
+pipelines search, so any pipeline can answer from them. Files expire after 24 hours: from then
+on no query returns them (repo.NOT_EXPIRED), and the API deletes them within the hour while it runs (api/main.py).
 """
 from __future__ import annotations
 
@@ -13,6 +14,7 @@ from pathlib import Path
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from sqlalchemy import text
 
+from lexrag.db.repo import MAX_AGE_HOURS, NOT_EXPIRED
 from lexrag.db.session import get_engine
 from lexrag.ingestion.chunkers import Chunk
 from lexrag.logger.custom_logger import GLOBAL_LOGGER as log
@@ -45,7 +47,7 @@ def validate(filename: str, data: bytes, existing: int) -> str:
 def accept(session_id: str, filename: str, data: bytes, store) -> int:
     """Validate, store and register an upload; returns the document id (status 'indexing')."""
     with get_engine().connect() as conn:
-        existing = conn.execute(text("SELECT count(*) FROM documents WHERE session_id = :s AND doc_type = 'upload'"),
+        existing = conn.execute(text(f"SELECT count(*) FROM documents d WHERE session_id = :s AND doc_type = 'upload' AND {NOT_EXPIRED}"),
                                 {"s": session_id}).scalar_one()
     ext = validate(filename, data, existing)
     # hash includes the session: the same file uploaded by two users is two private documents
@@ -57,9 +59,28 @@ def accept(session_id: str, filename: str, data: bytes, store) -> int:
             INSERT INTO documents (session_id, doc_type, title, file_path, file_hash, status)
             VALUES (:s, 'upload', :title, :key, :hash, 'indexing')
             ON CONFLICT (file_hash) DO UPDATE SET status = CASE WHEN documents.status = 'failed'
-                                                  THEN 'indexing' ELSE documents.status END
+                                                  THEN 'indexing' ELSE documents.status END, created_at = now()
             RETURNING id"""), {"s": session_id, "title": Path(filename).name[:200], "key": key, "hash": digest}
         ).scalar_one()
+
+
+def delete_expired(store, max_age_hours: float = MAX_AGE_HOURS) -> int:
+    """Delete files first, then rows (chunks cascade): a crash in between leaves rows to retry next time."""
+    with get_engine().connect() as conn:
+        rows = conn.execute(text("""
+            SELECT id, file_path FROM documents
+            WHERE doc_type = 'upload' AND created_at < now() - make_interval(secs => :s)"""),
+            {"s": max_age_hours * 3600}).all()
+    if not rows:
+        return 0
+    if keys := [r.file_path for r in rows if r.file_path]:
+        store.delete("uploads", keys)
+    with get_engine().begin() as conn:
+        # the age check again: the same file may have been uploaded anew since the first query
+        conn.execute(text("""DELETE FROM documents WHERE id = ANY(:ids)
+                             AND created_at < now() - make_interval(secs => :s)"""),
+                     {"ids": [r.id for r in rows], "s": max_age_hours * 3600})
+    return len(rows)
 
 
 def extract_pages(data: bytes, ext: str) -> list[tuple[int, str]]:

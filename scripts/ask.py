@@ -33,7 +33,7 @@ def main() -> None:
     print(f"\nanswerable={a.answerable}  grounded={a.grounded}  confidence={a.confidence}  "
           f"citations={len(a.citations)}  dropped={a.dropped_citations}  attempts={a.attempts}")
     for c in a.citations:
-        print(f'  [{c.marker}] {c.reference:28s} match={c.match_score:5.1f}  "{textwrap.shorten(c.quote, 90)}"')
+        print(f'  [{c.marker}] {c.reference:28s} "{textwrap.shorten(c.quote, 90)}"')
     g = result.generation
     print(f"\n{result.timings['total']:.1f}s total · {g.llm_calls} LLM call(s) · "
           f"{g.input_tokens} in / {g.output_tokens} out tokens")

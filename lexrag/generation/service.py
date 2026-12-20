@@ -27,7 +27,6 @@ from lexrag.retrieval.types import Filters, RetrievedChunk
 class GenerationCfg(BaseModel):
     mode: Literal["grounded", "legacy"] = "grounded"
     structured_method: Literal["json_schema", "function_calling"] = "json_schema"
-    min_match: float = 90.0                    # citation quote match threshold (0–100)
     max_context_chars: int = 12000             # ≈3k tokens of sources; keeps prompts inside free-tier TPM limits
 
 

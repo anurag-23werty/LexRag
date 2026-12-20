@@ -6,7 +6,6 @@ export interface Citation {
   reference: string;
   ref: string | null;
   quote: string;
-  match_score: number;
 }
 export interface Answer {
   answerable: boolean;

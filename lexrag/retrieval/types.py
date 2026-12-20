@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from lexrag.db.repo import NOT_EXPIRED
+
 
 @dataclass
 class Filters:
@@ -48,7 +50,7 @@ def filter_sql(filters: Filters | None) -> tuple[str, dict]:
         clauses.append("c.act = ANY(:acts)")
         params["acts"] = filters.acts
     if filters.session_id:
-        clauses.append("c.document_id IN (SELECT id FROM documents WHERE session_id = :session_id)")
+        clauses.append(f"c.document_id IN (SELECT d.id FROM documents d WHERE d.session_id = :session_id AND {NOT_EXPIRED})")
         params["session_id"] = filters.session_id
     else:
         clauses.append("c.document_id IN (SELECT id FROM documents WHERE session_id IS NULL)")

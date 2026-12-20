@@ -255,7 +255,7 @@ docling blocks
        └────────┬─────────┘
                 ▼
        ┌──────────────────┐
-       │ VERIFY CITATIONS │  each quote must appear (fuzzy ≥ 0.9) in its cited chunk;
+       │ VERIFY CITATIONS │  each quote must appear word for word in its cited chunk;
        │                  │  failing citations are dropped; if none remain → regenerate once
        └────────┬─────────┘
                 ▼
@@ -434,7 +434,7 @@ Binary files never go into Postgres. Postgres stores only the **object key** (`d
 - **Access:** only the backend talks to Supabase, using the `service_role` key. That key stays server-side and is never sent to the browser. All buckets are private, with no public URLs.
 - **Serving images and PDFs to the browser:** `GET /images/{id}` and the citation "view source" link return a **short-lived signed URL** (5 min) created by the backend.
 - **Uploads:** the browser sends the file to FastAPI `/upload`, which validates type, size and page count, uploads it to `uploads/`, and records `documents.file_path`. Background indexing then downloads the file from storage, so the API container stays stateless (Render's disk is temporary).
-- **Expiry:** a scheduled GitHub Actions job (hourly) deletes `uploads/sessions/*` objects older than 24h, plus their `documents` rows (chunks and figures are removed by `ON DELETE CASCADE`, and figure objects by the same job).
+- **Expiry:** queries ignore uploads older than 24h, and the API deletes them at startup and hourly: it removes `uploads/sessions/*` objects older than 24h, plus their `documents` rows (chunks and figures are removed by `ON DELETE CASCADE`, and figure objects by the same job).
 - **Client:** the `supabase` Python SDK (`storage.from_(bucket).upload / create_signed_url / remove`), wrapped in `lexrag/storage/supabase_store.py` behind a small `ObjectStore` interface (`put`, `get`, `signed_url`, `delete`). A `LocalStore` implementation (a folder on disk) is used for local development and tests.
 - **Free-tier fit:** 1GB of storage is plenty: the statutes total well under 50MB, and uploads expire after 24h.
 
@@ -565,7 +565,7 @@ Plus a breakdown **by question type**: multi-hop and unanswerable questions are 
  Neon Postgres (pgvector) ◄──────────────────────────────────────────────────────┤
  Supabase Storage (buckets: corpus, uploads, figures) ◄─────────────────────────┘
  Scheduled: GitHub Actions nightly full eval on `full` config → posts summary to the Eval Lab
-            GitHub Actions hourly cleanup of expired uploads (§8.1)
+            In-app hourly cleanup of expired uploads (§8.1)
 ```
 
 - `docker-compose.yml` for local development: `api` + `pgvector/pgvector:pg16`. Storage uses `LocalStore` locally (set `STORAGE_BACKEND=local|supabase`).
@@ -584,7 +584,7 @@ Plus a breakdown **by question type**: multi-hop and unanswerable questions are 
 | Hallucinated legal claims | Mandatory citations + verified quotes + refusal path + a visible disclaimer |
 | Leaked API keys | Secrets only in env/secret stores. Pre-commit `gitleaks` hook |
 | Abuse / cost blow-up | Rate limits, LLM call budgets, max tokens per response |
-| PII in uploads | Uploads expire after 24h (scheduled cleanup of the Supabase `uploads` bucket). No training on user data. Stated in the UI |
+| PII in uploads | Uploads expire after 24h (hidden at once, deleted by the API within the hour while it runs). No training on user data. Stated in the UI |
 | Leaked storage access | All buckets private. `service_role` key is server-side only. Browser gets 5-minute signed URLs only |
 
 ---
@@ -620,7 +620,7 @@ LLmops/
 ├── web/           Next.js site: app/ (pages) · components/ · lib/
 ├── tests/         unit (chunkers, rrf, metrics, citation_check) · api · fixtures/
 ├── scripts/       download_corpus.py · ingest.py
-├── .github/workflows/  ci.yml · nightly_eval.yml · cleanup.yml
+├── .github/workflows/  ci.yml · nightly_eval.yml
 ├── Dockerfile · docker-compose.yml · pyproject.toml · uv.lock
 ```
 
@@ -706,7 +706,7 @@ Estimates assume focused pair-work (you + Claude Code). **Phases 0–6 make up t
 **Tasks**
 - [ ] `GroundedAnswer` / `Citation` Pydantic models. Generation prompt with delimiters marking retrieved text as data.
 - [ ] `answer.py` using `with_structured_output`, with 1 retry on validation failure.
-- [ ] `citation_check.py`: fuzzy quote matching; drop bad citations; regenerate if none remain.
+- [ ] `citation_check.py`: word-for-word quote matching; drop bad citations; regenerate if none remain.
 - [ ] `baseline` config reproduces v0 behaviour through `legacy/`.
 
 **Exit criteria:** 10 manual questions all return valid JSON with verified citations. An out-of-scope question returns `answerable=false`.
@@ -737,7 +737,7 @@ Estimates assume focused pair-work (you + Claude Code). **Phases 0–6 make up t
 - [x] FastAPI (`api/`): `/api/chat` (SSE: pipeline stages, then the verified answer), `/api/upload` (background indexing), `/api/feedback`, `/api/eval/*`, `/api/health`, `/api/stats`. Per-session and per-IP rate limiting.
 - [x] Frontend (`web/`): Ask (citations open the full section beside the answer with the quote highlighted, pipeline and scope selectors, 👍/👎), reader for the four acts, Documents, Test results (ladder table, chart, per-question drill-down, judge κ).
 - [x] Multi-stage Dockerfile (uv, reranker baked in, non-root) + `render.yaml` blueprint. *Deploy itself needs the owner's Render/Neon/Supabase accounts (README → Deploy).*
-- [x] `cleanup.yml`: hourly job deleting expired uploads (§8.1).
+- [x] API background task: hourly, deleting expired uploads (§8.1).
 - [x] `ci.yml`: ruff + pytest (pgvector service) + retrieval regression gate on the dev split (`evals/gate.yaml`).
 - [ ] README: live link and demo GIF (after deploy).
 

@@ -97,7 +97,7 @@ def _call_structured(llm, method: str, payload: dict, stats: GenerationStats, re
 
 
 def generate_grounded(llm, question: str, chunks: list[RetrievedChunk], chat_history: list[BaseMessage] | None = None,
-                      method: str = "json_schema", min_match: float = 90.0) -> tuple[GroundedAnswer, GenerationStats]:
+                      method: str = "json_schema") -> tuple[GroundedAnswer, GenerationStats]:
     stats = GenerationStats()
     if not chunks:
         return GroundedAnswer(answerable=False, answer=NOT_COVERED, attempts=0), stats
@@ -114,7 +114,7 @@ def generate_grounded(llm, question: str, chunks: list[RetrievedChunk], chat_his
         if not raw.answerable:
             return GroundedAnswer(answerable=False, answer=NOT_COVERED, confidence=raw.confidence,
                                   attempts=attempt), stats
-        check = verify(raw, chunks, threshold=min_match)
+        check = verify(raw, chunks)
         text, inserted = insert_missing_markers(check.answer, check.citations)
         # grounded: ≥1 verified citation, no citation dropped, and no marker pointing at unverified support
         grounded = bool(check.citations) and check.dropped == 0 and not check.unsupported_markers
