@@ -1,6 +1,7 @@
-# Serving default: step6_reorder with 20 rerank candidates instead of 30. Measured on all 165 questions
-# (side_rerank* experiments): 20 candidates is both faster (rerank −29%) and better (recall@5 88.4 → 90.2,
-# Hit@5 95.7 → 97.8), because fewer, better candidates give the cross-encoder fewer chances to promote a wrong one.
+# Serving default: step6_reorder with hosted Cohere reranking. Render's free CPU needs ~36 s to rerank 20 passages
+# locally; Cohere takes under a second and ranks better (see side_cohere_* and side_rerank20 in the eval report).
+# If Cohere is unavailable or its quota is used up, the local MiniLM reranks the top 20. Uploads are always
+# reranked locally.
 extends: step6_reorder
-description: "production: step6 + 20 rerank candidates (latency-tuned)"
-rerank: {candidates: 20}
+description: "production: step6 + Cohere rerank-v5.0-pro, local fallback"
+rerank: {backend: cohere, model: rerank-v5.0-pro, candidates: 30, local_candidates: 20}

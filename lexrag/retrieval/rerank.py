@@ -4,16 +4,23 @@ on the top candidates only.
 
 Backends
 - flashrank      ONNX cross-encoders, no PyTorch, ~30–100MB; fits small deploy targets. Default.
+- cohere         hosted Cohere Rerank; used in production because a free-tier CPU needs ~36 s for 20 passages.
+                 Falls back to flashrank when serving (no key, quota used up, outage). Never sees uploads.
 - cross_encoder  sentence-transformers CrossEncoder (e.g. BAAI/bge-reranker-v2-m3). Needs `torch`;
                  install with `uv add sentence-transformers`. Better quality, heavy.
 """
 from __future__ import annotations
 
 import os
+import time
 from functools import lru_cache
 
+import httpx
+
+from lexrag.logger.custom_logger import GLOBAL_LOGGER as log
 from lexrag.retrieval.types import RetrievedChunk
 
+LOCAL_MODEL = "ms-marco-MiniLM-L-12-v2"
 CACHE_DIR = ".cache/flashrank"
 # Passages per ONNX run. 1 = canonical scores: the int8 model quantizes activations dynamically over the
 # whole batch (padding included), so a passage's score depends on its batch-mates. It's also the memory win:
@@ -45,8 +52,47 @@ def _cross_encoder(model: str):
     return CrossEncoder(model, max_length=512)
 
 
+def _cohere_scores(query: str, texts: list[str], model: str, patient: bool = False) -> dict[int, float]:
+    """patient (evals): wait out the trial key's 10 requests/minute and cache scores, so re-runs cost no quota."""
+    cache_key = None
+    if patient:
+        from lexrag.utils import llm_cache
+
+        cache_key = llm_cache.make_key("rerank", "cohere", model, query, texts)
+        if (hit := llm_cache.get(cache_key)) is not None:
+            return {int(i): s for i, s in hit.items()}
+    key = os.getenv("COHERE_API_KEY")
+    if not key:
+        raise RuntimeError("COHERE_API_KEY is not set")
+    for _ in range(15 if patient else 1):
+        r = httpx.post("https://api.cohere.com/v2/rerank", headers={"Authorization": f"Bearer {key}"},
+                       json={"model": model, "query": query, "documents": texts}, timeout=30 if patient else 6)
+        if r.status_code != 429 or not patient:
+            break
+        time.sleep(10)
+    r.raise_for_status()
+    scores = {x["index"]: float(x["relevance_score"]) for x in r.json()["results"]}
+    if cache_key:
+        llm_cache.put(cache_key, "rerank", scores)
+    return scores
+
+
+def rerank_hosted(query: str, chunks: list[RetrievedChunk], model: str, top_n: int, local_candidates: int,
+                  private: bool = False, strict: bool = False) -> tuple[list[RetrievedChunk], str]:
+    """Cohere with the local model as fallback. Returns (chunks, backend used).
+    private: user uploads stay on this server. strict (evals): an outage must fail, not change the reranker."""
+    if not private:
+        try:
+            return rerank(query, chunks, "cohere", model, top_n, patient=strict), "cohere"
+        except Exception as e:
+            if strict:
+                raise
+            log.warning("cohere rerank failed; using the local reranker", error=f"{type(e).__name__}: {e}"[:200])
+    return rerank(query, chunks[:local_candidates], "flashrank", LOCAL_MODEL, top_n), "flashrank"
+
+
 def rerank(query: str, chunks: list[RetrievedChunk], backend: str = "flashrank",
-           model: str = "ms-marco-MiniLM-L-12-v2", top_n: int = 6) -> list[RetrievedChunk]:
+           model: str = LOCAL_MODEL, top_n: int = 6, patient: bool = False) -> list[RetrievedChunk]:
     if not chunks:
         return []
     texts = [c.text_for_rerank for c in chunks]
@@ -58,6 +104,8 @@ def rerank(query: str, chunks: list[RetrievedChunk], backend: str = "flashrank",
         for k in range(0, len(passages), BATCH_SIZE):
             for r in ranker.rerank(RerankRequest(query=query, passages=passages[k:k + BATCH_SIZE])):
                 scores[int(r["id"])] = float(r["score"])
+    elif backend == "cohere":
+        scores = _cohere_scores(query, texts, model, patient)
     elif backend == "cross_encoder":
         raw = _cross_encoder(model).predict([(query, t) for t in texts])
         scores = {i: float(s) for i, s in enumerate(raw)}

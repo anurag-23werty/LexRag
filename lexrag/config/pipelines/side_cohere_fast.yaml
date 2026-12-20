@@ -1,0 +1,4 @@
+# Reranker experiment: step6_reorder with hosted Cohere Rerank 5 (fast) instead of the local MiniLM.
+extends: step6_reorder
+description: "side: Cohere rerank-v5.0-fast, 30 candidates"
+rerank: {backend: cohere, model: rerank-v5.0-fast, candidates: 30}

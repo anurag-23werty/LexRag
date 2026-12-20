@@ -25,5 +25,7 @@ services:
         sync: false
       - key: MISTRAL_API_KEY
         sync: false
+      - key: COHERE_API_KEY        # reranking (free trial key); without it reranking runs on the CPU (~36 s)
+        sync: false
       - key: DATABASE_URL          # Neon connection string (postgres://… is converted automatically)
         sync: false

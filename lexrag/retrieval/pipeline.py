@@ -19,7 +19,7 @@ from lexrag.logger.custom_logger import GLOBAL_LOGGER as log
 from lexrag.retrieval.dense import dense_search
 from lexrag.retrieval.hybrid import rrf_fuse
 from lexrag.retrieval.post import dedupe, expand_parents, long_context_reorder, mmr
-from lexrag.retrieval.rerank import rerank
+from lexrag.retrieval.rerank import rerank, rerank_hosted
 from lexrag.retrieval.sparse import sparse_search
 from lexrag.retrieval.types import Filters, RetrievedChunk
 
@@ -52,9 +52,10 @@ class MMRCfg(BaseModel):
 
 class RerankCfg(BaseModel):
     enabled: bool = False
-    backend: Literal["flashrank", "cross_encoder"] = "flashrank"
+    backend: Literal["flashrank", "cohere", "cross_encoder"] = "flashrank"
     model: str = "ms-marco-MiniLM-L-12-v2"
     candidates: int = 30                         # how many fused candidates the cross-encoder scores
+    local_candidates: int = 20                   # cohere only: candidates when the local fallback takes over
 
 
 class PostCfg(BaseModel):
@@ -110,6 +111,7 @@ class RetrievalPipeline:
         # Serving: if the embedding API is down, a hybrid pipeline answers from keyword search alone instead of
         # failing. Evals turn this off so a provider outage can never silently lower the measured numbers.
         self.allow_sparse_fallback = True
+        self.rerank_backend: str | None = None      # reranker that ran last (cohere may fall back to flashrank)
         self.degraded = False                       # True when the last retrieval ran without dense search
 
     @property
@@ -160,7 +162,8 @@ class RetrievalPipeline:
                       rrf_fuse({f"q{i}": lst for i, lst in enumerate(per_query)}, cfg.retrieval.rrf_k))
         timings["retrieve"] = time.perf_counter() - t
 
-        result = self._finish(rerank_query, candidates, vecs.get(rerank_query), timings, final_k or cfg.final_k)
+        result = self._finish(rerank_query, candidates, vecs.get(rerank_query), timings, final_k or cfg.final_k,
+                              private=bool(filters and filters.session_id))
         self.last_timings = timings
         return result
 
@@ -176,7 +179,7 @@ class RetrievalPipeline:
                 else next(iter(lists.values())))
 
     def _finish(self, query: str, candidates: list[RetrievedChunk], qvec, timings: dict,
-                final_k: int) -> list[RetrievedChunk]:
+                final_k: int, private: bool = False) -> list[RetrievedChunk]:
         """MMR → rerank → parent expansion → dedupe → top final_k."""
         cfg = self.config
         # parent_child: several children can share a parent, so keep extra before expanding
@@ -191,8 +194,13 @@ class RetrievalPipeline:
 
         if cfg.rerank.enabled:
             t = time.perf_counter()
-            candidates = rerank(query, candidates[: cfg.rerank.candidates], cfg.rerank.backend,
-                                cfg.rerank.model, top_n=keep)
+            pool, self.rerank_backend = candidates[: cfg.rerank.candidates], cfg.rerank.backend
+            if cfg.rerank.backend == "cohere":
+                candidates, self.rerank_backend = rerank_hosted(
+                    query, pool, cfg.rerank.model, keep, cfg.rerank.local_candidates, private=private,
+                    strict=not self.allow_sparse_fallback)
+            else:
+                candidates = rerank(query, pool, cfg.rerank.backend, cfg.rerank.model, top_n=keep)
             timings["rerank"] = timings.get("rerank", 0.0) + time.perf_counter() - t
         else:
             candidates = candidates[:keep]

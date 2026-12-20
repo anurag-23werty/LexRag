@@ -103,6 +103,8 @@ class RAGService:
         trace = {**s.get("trace", {}), "attempts": s.get("attempts", 0)}
         if self.retriever.degraded:     # embedding API down: answered from keyword search only
             trace["degraded"] = "keyword-only retrieval (embedding service unavailable)"
+        if getattr(self.retriever, "rerank_backend", None) and s.get("ranked"):
+            trace["reranker"] = self.retriever.rerank_backend     # flashrank when cohere fell back
         return RAGResult(question, s["standalone"], s["answer"], s.get("context") or [], self.retriever.config.name,
                          timings, s.get("stats") or GenerationStats(), s.get("ranked") or [], trace,
                          self.engine.stats)
