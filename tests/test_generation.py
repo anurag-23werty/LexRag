@@ -179,3 +179,70 @@ def test_legacy_maps_i_dont_know_to_refusal():
     llm = RunnableLambda(lambda _: AIMessage(content="Death or life imprisonment."))
     ans, _ = generate_legacy(llm, "q", SOURCES)
     assert ans.answerable and ans.citations == []
+
+
+# --- sentences without a citation ---------------------------------------------------------------------------
+CONFESSION = chunk(20, "Section 23. Confession to police officer\n(1) No confession made to a police officer shall be "
+                       "proved as against a person accused of any offence.", ["bsa/section-23"])
+THEFT = chunk(21, "Section 303. Theft\n(1) Illustration. A cuts a tree.\n(2) Whoever commits theft shall be punished with "
+                  "imprisonment of either description for a term which may extend to three years, or with fine, or with "
+                  "both.", ["bns/section-303"])
+
+
+def _cover(answer, sources=(CONFESSION, THEFT), citations=()):
+    from lexrag.generation.coverage import cover
+
+    return cover(answer, list(citations), list(sources))
+
+
+def test_uncited_sentence_gets_the_clause_it_restates():
+    text, [c], uncited = _cover("Theft is punished with imprisonment for a term of up to 3 years, or with fine, or with both.")
+    assert text.endswith("or with both [2].") and uncited == []
+    assert c.reference == "Section 303, BNS" and c.quote.startswith("Whoever commits theft") and quote_found(c.quote, THEFT.content)
+
+
+def test_changed_number_or_dropped_not_is_never_cited():
+    for wrong in ("Theft is punished with imprisonment for a term which may extend to seven years, or with fine, or with both.",
+                  "A confession made to a police officer shall be proved against a person accused of an offence."):
+        assert _cover(wrong) == (wrong, [], [wrong])
+    assert _cover("No confession made to a police officer can be proved against a person accused of any offence.")[2] == []
+
+
+def test_schedule_headings_do_not_make_an_offence_bailable():
+    murder = chunk(22, "First Schedule entry for BNS section 103\nSection 103(1), BNS: Murder. Cognizable or non-cognizable: "
+                       "Cognizable. Bailable or non-bailable: Non-bailable. Triable by: Court of Session.",
+                   ["bnss/schedule-first-103"])
+    wrong, right = (f"Murder is a cognizable, {x} offence triable by the Court of Session." for x in ("bailable", "non-bailable"))
+    assert _cover(wrong, [murder]) == (wrong, [], [wrong])
+    assert _cover(right, [murder])[2] == []
+
+
+def test_lead_ins_and_refusals_are_not_flagged():
+    for fine in ("Yes.", "The rules are:", "The sources do not say whether bail is a right in this situation.", "1. "):
+        assert _cover(fine)[2] == []
+    cited = "Theft is punished with up to three years [2]. The judge will usually be lenient with young people."
+    assert _cover(cited)[2] == ["The judge will usually be lenient with young people."]
+
+
+def test_abbreviations_do_not_end_a_sentence():
+    from lexrag.generation.citation_check import SENTENCE
+
+    text = "Only if cognizable, i.e., under s. 303, or e.g. Section 2.5 etc. apply [1]. Next one."
+    assert [m.group().strip() for m in SENTENCE.finditer(text)] == [text[:-10], "Next one."]
+
+
+def test_uncited_sentences_reach_the_answer():
+    raw = LLMAnswer(answerable=True, confidence="high",
+                    answer="Murder: death or life imprisonment [1]. Judges usually prefer the lighter sentence in practice.",
+                    citations=[LLMCitation(source=1, quote="punished with death or imprisonment for life")])
+    ans, _ = generate_grounded(FakeLLM([raw]), "q", SOURCES)
+    assert ans.uncited == ["Judges usually prefer the lighter sentence in practice."] and len(ans.citations) == 1
+
+
+def test_a_long_sentence_copied_from_the_act_is_covered():
+    law = ("Whoever holds any office of profit under the Government of India or the Government of any State specified in the "
+           "First Schedule, other than an office declared by the Legislature of the State by law to be one that does not "
+           "disqualify its holder, or has voluntarily acquired the citizenship of a foreign country, shall be disqualified for "
+           "being chosen as a member of the Legislative Assembly")
+    [c] = _cover(law + ".", [chunk(23, f"Article 191. Disqualifications\n{law}.", ["constitution/article-191"])])[1]
+    assert quote_found(c.quote, law)

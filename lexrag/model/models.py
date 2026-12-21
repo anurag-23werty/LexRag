@@ -63,6 +63,7 @@ class GroundedAnswer(BaseModel):
     grounded: bool = False               # ≥1 verified citation, none dropped, no marker to unverified support
     dropped_citations: int = 0           # citations removed because the quote was not found in the source
     markers_inserted: int = 0            # [n] markers the model forgot, placed by quote–sentence alignment
+    uncited: list[str] = Field(default_factory=list)     # sentences no quote covers (see generation/coverage.py)
     attempts: int = 1                    # generation attempts (regenerated once if no citation verified)
 
 

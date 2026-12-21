@@ -160,6 +160,7 @@ def structure_aware(provisions: list[Provision], max_chars: int = 2500) -> list[
             chunks.append(Chunk(
                 content=f"{header}{suffix}\n{body}", act=p.act, refs=[p.ref], structure_path=p.structure_path,
                 page=p.page_start, ordinal=len(chunks), key=f"{p.ref}:{j}", **_number_fields(p),
+                chunk_type="table" if p.table else "text",
             ))
     return chunks
 
@@ -181,7 +182,7 @@ def parent_child(provisions: list[Provision], child_size: int = 500, child_overl
                 content=f"{header}\n{piece}", act=parent.act, refs=parent.refs,
                 structure_path=parent.structure_path, page=parent.page, ordinal=len(out),
                 key=f"{parent.key}:child:{j}", parent_key=parent.key,
-                article_no=parent.article_no, section_no=parent.section_no,
+                article_no=parent.article_no, section_no=parent.section_no, chunk_type=parent.chunk_type,
             ))
     return out
 

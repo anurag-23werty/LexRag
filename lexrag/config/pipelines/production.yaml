@@ -5,3 +5,4 @@
 extends: step6_reorder
 description: "production: step6 + Cohere rerank-v5.0-pro, local fallback"
 rerank: {backend: cohere, model: rerank-v5.0-pro, candidates: 30, local_candidates: 20}
+lookup: true    # fetch sections named by number; search the BNSS First Schedule for "is it bailable?" questions

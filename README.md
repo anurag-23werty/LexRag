@@ -12,7 +12,7 @@ quiet spell takes about a minute to wake up)
 | | |
 |---|---|
 | Finds the sections a question needs (Recall@5, 138 questions) | **95.7%**, up from 60.9% for plain vector search |
-| Answers or refuses correctly (31 questions, before the switch to Cohere) | **96.8%**, up from 83.9% |
+| Answers or refuses correctly (31 questions) | **31 of 31**, up from 26 |
 | Time to answer a new question on the live site | **3.7 to 8.5 s**, down from 40 to 70 s |
 | Hosting, database, language model and reranker | All on free plans |
 
@@ -31,7 +31,8 @@ It is for study, not legal advice.
 4. **Open the sections.** Small clauses are easier to find, but the model needs the whole section with its exceptions,
    so each match is swapped for its full section.
 5. **Write.** `gpt-oss-20b` returns structured output: an answer plus a quote for each claim, or a refusal.
-6. **Check.** Code, not a model, looks for each quote in the section it cites.
+6. **Check.** Code, not a model, looks for each quote in the section it cites. Then it looks for sentences with no quote
+   at all: if the sources say it, the exact words are added, and if not, the sentence is underlined with a warning.
 
 ### Checking the quotes
 
@@ -44,6 +45,10 @@ to you always comes from the database, so the model can't invent one.
 ### How the law is indexed
 
 ![Four official PDFs become 1,568 provisions, then 4,964 clauses, then vectors and a keyword index in one Postgres database.](docs/figures/indexing.svg)
+
+Some questions need more than similarity. "Section 303 of the BNS" is looked up by its number, and "Is theft bailable?" also
+searches the First Schedule of the BNSS, a 76-page table read cell by cell. A section number from the old IPC is never
+matched to the new act: section 302 of the IPC was murder, and section 302 of the BNS is not.
 
 The parser splits the text where the law does, at articles, sections and schedules, instead of every thousand
 characters. That change alone moved "first result is right" from 59.4% to 71.0%.
@@ -84,17 +89,21 @@ writes the answers):
 | Plain vector search | 83.9 | 84.6 | 70.2 | 0.0 |
 | + checked quotes | 83.9 | 92.9 | 67.9 | 81.0 |
 | + sections, keyword search, reranker | 87.1 | 90.9 | **76.1** | **100.0** |
-| + whole sections, reordered | **96.8** | 92.5 | 76.0 | **100.0** |
-| Live site's method, with its earlier reranker | **96.8** | 88.4 | 73.0 | 96.0 |
+| + whole sections, reordered | 96.8 | 92.5 | 76.0 | **100.0** |
+| Live site's method, with its earlier reranker | 96.8 | 88.4 | 73.0 | 96.0 |
+| **Live site:** Qwen3 embeddings + Cohere reranker | **100.0** | not marked | not marked | **100.0** |
 
 **Read these with care**
 - The live site's row in the first table uses Qwen3 embeddings from Cloudflare, which replaced `mistral-embed` in December
-  2026. The other rows, and the answer-quality table, were measured with `mistral-embed`. The live setup scored 96.0 with
+  2026. The other rows, and all but the last row of the answer-quality table, were measured with `mistral-embed`. The live setup scored 96.0 with
   it, so the change made no real difference there. Plain vector search gains the most: 76.8 with Qwen3, against 60.9.
 - 150 of the 165 test questions were written by a model and have not been reviewed by a person; 15 are hand-written.
 - The marking model has not been compared with human marks yet, and 31 questions is a small set. A few points either way
   may be noise.
-- The live site's Cohere version has been tested on finding sections, not yet on full answers.
+- The live site's answers were checked for answering or refusing and for citing the right section. The marking model has not
+  scored them for correctness yet.
+- 7 of its 26 answers to answerable questions carried a warning on at least one sentence, mostly on questions that
+  compare two sections.
 
 You can open every question a version got wrong on the [test results page](https://lexrag-kn8r.onrender.com/results/).
 The full tables are in [evals/results/latest.md](evals/results/latest.md).

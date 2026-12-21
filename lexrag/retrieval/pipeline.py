@@ -16,6 +16,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 from lexrag.logger.custom_logger import GLOBAL_LOGGER as log
+from lexrag.retrieval import lookup
 from lexrag.retrieval.dense import dense_search
 from lexrag.retrieval.hybrid import rrf_fuse
 from lexrag.retrieval.post import dedupe, expand_parents, long_context_reorder, mmr
@@ -71,6 +72,7 @@ class PipelineConfig(BaseModel):
     retrieval: RetrievalCfg = Field(default_factory=RetrievalCfg)
     rerank: RerankCfg = Field(default_factory=RerankCfg)
     post: PostCfg = Field(default_factory=PostCfg)
+    lookup: bool = False                         # sections named by number, and the BNSS First Schedule
     final_k: int = 6                             # chunks handed to the generator
 
 
@@ -100,6 +102,9 @@ def load_config_dict(name: str, _seen: tuple[str, ...] = ()) -> dict:
 
 def list_pipelines() -> list[str]:
     return sorted(p.stem for p in PIPELINES_DIR.glob("*.yaml"))
+
+
+TABLE_CANDIDATES = 8
 
 
 # --- pipeline ----------------------------------------------------------------------------------------------
@@ -163,10 +168,20 @@ class RetrievalPipeline:
                      for i, q in enumerate(queries)]
         candidates = (per_query[0] if len(per_query) == 1 else
                       rrf_fuse({f"q{i}": lst for i, lst in enumerate(per_query)}, cfg.retrieval.rrf_k))
+        lookups = cfg.lookup and not (filters and filters.session_id)
+        table: list[RetrievedChunk] = []
+        if lookups and lookup.may_need_schedule(rerank_query):
+            # ranked together with the sections, so this needs no second rerank
+            table = self._candidates(rerank_query, Filters(tables=True), vecs.get(rerank_query))[:TABLE_CANDIDATES]
+            candidates = table + candidates[: cfg.rerank.candidates]
         timings["retrieve"] = time.perf_counter() - t
 
-        result = self._finish(rerank_query, candidates, vecs.get(rerank_query), timings, final_k or cfg.final_k,
+        want = final_k or cfg.final_k
+        result = self._finish(rerank_query, candidates, vecs.get(rerank_query), timings,
+                              want + TABLE_CANDIDATES if table else want,
                               private=bool(filters and filters.session_id))
+        if lookups:
+            result = lookup.place(rerank_query, result, cfg.chunking.index_version, want)
         self.last_timings = timings
         return result
 
@@ -197,7 +212,8 @@ class RetrievalPipeline:
 
         if cfg.rerank.enabled:
             t = time.perf_counter()
-            pool, self.rerank_backend = candidates[: cfg.rerank.candidates], cfg.rerank.backend
+            tables = sum(map(lookup.is_table, candidates))         # looked up on top of the usual candidates
+            pool, self.rerank_backend = candidates[: cfg.rerank.candidates + tables], cfg.rerank.backend
             if cfg.rerank.backend == "cohere":
                 candidates, self.rerank_backend = rerank_hosted(
                     query, pool, cfg.rerank.model, keep, cfg.rerank.local_candidates, private=private,

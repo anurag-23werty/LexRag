@@ -14,6 +14,7 @@ export interface Answer {
   confidence: "high" | "medium" | "low";
   grounded: boolean;
   dropped_citations: number;
+  uncited?: string[]; // absent in answers saved before December 2026
 }
 export interface Source {
   n: number;
@@ -63,6 +64,7 @@ export interface Provision extends Entry {
   page: number | null;
   source_url: string | null;
   body: string;
+  note?: string | null;
   prev: Entry | null;
   next: Entry | null;
 }

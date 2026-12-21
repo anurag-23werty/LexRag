@@ -73,6 +73,7 @@ export function Provision({ act, slug, quotes = NO_QUOTES, onGo, onLoaded }: Pro
       </header>
       <Statute body={data.body} quotes={quotes} />
       <footer>
+        {data.note && <p className="aside">{data.note}</p>}
         {data.source_url && (
           <p>
             <a href={`${data.source_url}${data.page ? `#page=${data.page}` : ""}`} target="_blank" rel="noreferrer">

@@ -3,13 +3,11 @@
 What's left, in priority order. Each item says why it matters, the plan, and what counts as done.
 
 ## Fix first
-- **First Schedule of the BNSS.** It lists which offences are bailable and cognizable, and it is not indexed, so the app
-  can explain bail rules but cannot say whether a given offence is bailable. **Done when** "Is theft bailable?" is
-  answered with a quote from the schedule.
 - **Rerun the middle steps with Qwen3.** The live setup is measured with the new embeddings; the reranker-only, contextual
   and Thorough steps still show their `mistral-embed` scores.
-- **Sections asked for by number.** "What is the punishment under section 303 of the BNS?" can miss section 303 itself.
-  Look the section up directly when a question names it.
+- **Old section numbers.** People still know the IPC and CrPC numbers. Asked only for "section 302 IPC", the app now
+  refuses instead of answering from the wrong section. An official table of old and new numbers would let it answer.
+  **Done when** "section 302 IPC" opens section 103 of the BNS.
 
 ## 1. Finish the end-to-end eval of the advanced pipelines
 - **Why:** retrieval shows decomposition and corrective RAG help, but whether they improve the *final answer* is

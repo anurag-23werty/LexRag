@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from lexrag.ingestion.parsers import Page, clean_amendment_markers, clean_page, read_pdf
+from lexrag.labels import schedule_label
 
 
 @dataclass(frozen=True)
@@ -50,6 +51,7 @@ class Provision:
     chapter: str | None = None
     chapter_title: str | None = None
     lines: list[str] = field(default_factory=list, repr=False)
+    table: bool = False       # a row of the BNSS First Schedule: searched only when the question calls for it
 
     @property
     def ref(self) -> str:
@@ -72,7 +74,7 @@ class Provision:
         if self.kind == "preamble":
             return "Preamble"
         if self.kind == "schedule":
-            return f"{self.number.title()} Schedule"
+            return schedule_label(self.number)
         return f"{self.kind.title()} {self.number}"
 
 
@@ -169,6 +171,15 @@ def _strip_trailing_headings(lines: list[str], next_title: str | None) -> list[s
 
 
 def parse_statute(path: str | Path, act: str) -> list[Provision]:
+    provisions = _parse_text(path, act)
+    if act == "bnss":
+        from lexrag.ingestion.first_schedule import parse_first_schedule
+
+        provisions += parse_first_schedule(path)
+    return provisions
+
+
+def _parse_text(path: str | Path, act: str) -> list[Provision]:
     spec = ACTS[act]
     pages = read_pdf(path, drop_small_print=spec.footnotes)
     start = _find_body_start(pages, spec)

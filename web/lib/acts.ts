@@ -17,6 +17,8 @@ export function splitRef(ref: string | null): { act: ActId; slug: string } | nul
 
 /** Short form used inside an answer: "Section 303, BNS" → "BNS s. 303", "Article 21, Constitution" → "Art. 21". */
 export function shortCite(reference: string): string {
+  const row = reference.match(/^First Schedule entry for BNS section (\d+), BNSS$/);
+  if (row) return `BNSS Sch. 1, s. ${row[1]}`;
   const m = reference.match(/^(Section|Article) (\S+), (\S+)$/);
   if (!m) return reference.replace(/, Constitution$/, "");
   return m[1] === "Article" ? `Art. ${m[2]}` : `${m[3]} s. ${m[2]}`;

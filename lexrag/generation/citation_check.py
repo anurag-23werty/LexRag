@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 from rapidfuzz import fuzz
 
+from lexrag.labels import schedule_label
 from lexrag.model.models import Citation, LLMAnswer
 from lexrag.retrieval.types import RetrievedChunk
 
@@ -61,7 +62,7 @@ def label_for_ref(ref: str | None) -> str:
         return f"Preamble, {short}"
     kind, _, number = rest.partition("-")
     if kind == "schedule":
-        return f"{number.title()} Schedule, {short}"
+        return f"{schedule_label(number)}, {short}"
     return f"{kind.title()} {number.upper()}, {short}"
 
 
@@ -123,7 +124,9 @@ def markers_in(text: str) -> set[int]:
     return {int(n) for m in _MARKER.finditer(text) for n in m.group(1).split(",")}
 
 
-_SENTENCE = re.compile(r"[^.;!?\n]+(?:[.;!?]+|\n|$)")
+# A full stop ends a sentence only before a new one: not in "2.5", "i.e., theft", "etc. are" or "s. 303".
+SENTENCE = re.compile(r"(?:[^.;!?\n]|\.(?!\s*(?:$|\n|\[\d|[\"“(*•-]*[A-Z]))|(?<=\bi\.e)\.|(?<=\be\.g)\.|(?<=\bs)\.)+"
+                      r"(?:[.;!?]+(?:\s*\[\d[\d, ]*\][.;]?)*|\n|$)")
 
 
 def insert_missing_markers(answer: str, citations: list[Citation]) -> tuple[str, int]:
@@ -132,7 +135,7 @@ def insert_missing_markers(answer: str, citations: list[Citation]) -> tuple[str,
     missing = sorted({c.marker for c in citations} - markers_in(answer))
     if not missing:
         return answer, 0
-    spans = [(m.start(), m.end()) for m in _SENTENCE.finditer(answer) if m.group(0).strip()]
+    spans = [(m.start(), m.end()) for m in SENTENCE.finditer(answer) if m.group(0).strip()]
     if not spans:
         return answer, 0
     insert_at: dict[int, list[int]] = {}

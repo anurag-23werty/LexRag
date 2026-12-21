@@ -6,6 +6,7 @@ only documents without a session are read.
 from __future__ import annotations
 
 import re
+import time
 
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import text
@@ -78,13 +79,19 @@ def _group(prefix: str | None, act: str) -> str:
     return ", ".join(out)
 
 
+_TABLE_NOTE = ("The Schedule is a table. Its punishment column is not shown, because the Schedule says that column does not set "
+               "the punishment. Read the section of the BNS for that.")
 _corpus: dict[str, dict] = {}
+_read_at = 0.0
+REREAD_S = 60
 
 
-def corpus() -> dict[str, dict]:
-    """All provisions in reading order. ~1.6k short rows, fixed per deployment, so one read per process."""
-    global _corpus
-    _corpus = _corpus or _load()                    # an empty database is read again, not remembered
+def corpus(missing: bool = False) -> dict[str, dict]:
+    """All provisions in reading order: ~1.9k short rows, kept in memory. Read again if a provision is `missing`
+    (rows can be added to the index while the server runs), but at most once a minute."""
+    global _corpus, _read_at
+    if not _corpus or (missing and time.monotonic() - _read_at > REREAD_S):
+        _corpus, _read_at = _load(), time.monotonic()
     return _corpus
 
 
@@ -105,8 +112,10 @@ def _load(version: str | None = None) -> dict[str, dict]:
     for r in rows:
         act = acts.setdefault(r["act"], {"title": r["title"], "source_url": r["source_url"], "items": {}})
         header, _, body = r["content"].partition("\n")
+        table = r["ref"].startswith("bnss/schedule-first-")
         item = act["items"].setdefault(r["ref"], {
-            "title": _PART.sub("", header), "group": _group(r["prefix"], r["act"]), "page": r["page"], "parts": []})
+            "title": _PART.sub("", header), "page": r["page"], "parts": [], "table": table,
+            "group": "First Schedule: which offences are bailable" if table else _group(r["prefix"], r["act"])})
         item["parts"].append(body)
     return acts
 
@@ -128,7 +137,7 @@ def _entry(ref: str, item: dict) -> dict:
 @router.get("")
 def list_acts():
     data = corpus()
-    return {"acts": [{"act": a, "title": data[a]["title"], "provisions": len(data[a]["items"]),
+    return {"acts": [{"act": a, "title": data[a]["title"], "provisions": sum(not it["table"] for it in data[a]["items"].values()),
                       "source_url": data[a]["source_url"]} for a in ACTS if a in data]}
 
 
@@ -141,9 +150,10 @@ def contents(act: str):
 
 @router.get("/{act}/{slug}")
 def provision(act: str, slug: str):
-    a = _act(act)
+    a, ref = _act(act), f"{act}/{slug}"
+    if ref not in a["items"]:
+        a = corpus(missing=True)[act]
     refs = list(a["items"])
-    ref = f"{act}/{slug}"
     if ref not in a["items"]:
         raise HTTPException(404, "no such provision")
     i, it = refs.index(ref), a["items"][ref]
@@ -151,5 +161,6 @@ def provision(act: str, slug: str):
     def neighbour(j: int) -> dict | None:
         return _entry(refs[j], a["items"][refs[j]]) if 0 <= j < len(refs) else None
     return {"act": act, "act_title": a["title"], "ref": ref, **_entry(ref, it), "group": it["group"],
+            "note": _TABLE_NOTE if re.search(r"-first-\d", ref) else None,
             "page": it["page"], "source_url": a["source_url"], "body": join_parts(it["parts"]),
             "prev": neighbour(i - 1), "next": neighbour(i + 1)}

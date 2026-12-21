@@ -1,6 +1,7 @@
 """API tests: SSE chat, persistence, feedback, rate limits, uploads (validation, indexing, privacy), eval routes.
 Fake LLMs/retriever/embedder: no Groq or Cloudflare calls. Needs Postgres (skipped otherwise)."""
 import json
+import time
 import uuid
 
 import pytest
@@ -293,6 +294,7 @@ def test_acts_reader_serves_whole_provisions_and_never_uploads(client, monkeypat
             conn.execute(insert_chunk, {"d": docs[kind], "v": version, "c": content, "h": f"h{n}", "r": ref, "o": n})
     try:
         monkeypatch.setattr(acts, "_corpus", acts._load(version))
+        monkeypatch.setattr(acts, "_read_at", time.monotonic())        # just read: a missing section is a plain 404
         assert client.get("/api/acts").json()["acts"][0]["provisions"] == 2
         assert [i["label"] for i in client.get("/api/acts/bns").json()["items"]] == ["Section 1", "Section 2"]
         p = client.get("/api/acts/bns/section-1").json()

@@ -6,10 +6,26 @@ import type { AnswerEvent, Citation } from "@/lib/types";
 
 type Open = (data: AnswerEvent, c: Citation, from: HTMLElement) => void;
 
+/** Underlines the sentences that no quote covers. They carry no [n], so each lies whole between two citations. */
+function unquoted(text: string, sentences: string[] = []): ReactNode {
+  for (const s of sentences) {
+    const at = s ? text.indexOf(s) : -1;
+    if (at >= 0)
+      return (
+        <>
+          {unquoted(text.slice(0, at), sentences)}
+          <span className="unquoted">{s}</span>
+          {unquoted(text.slice(at + s.length), sentences)}
+        </>
+      );
+  }
+  return text;
+}
+
 /** Turns "[1]", "[1, 4]" and "[1][4]" into the sections they cite, and drops **bold** markers the model sometimes adds. */
 function inline(text: string, data: AnswerEvent, open: Open): ReactNode[] {
   return text.replace(/\*\*/g, "").split(/\s*((?:\[\d+(?:\s*,\s*\d+)*\]\s*)+)/).map((piece, i, all) => {
-    if (i % 2 === 0) return piece;
+    if (i % 2 === 0) return <Fragment key={i}>{unquoted(piece, data.answer.uncited)}</Fragment>;
     const cites: Citation[] = [];
     for (const n of piece.match(/\d+/g) ?? []) {
       const c = data.answer.citations.find((x) => x.marker === Number(n));
@@ -61,6 +77,8 @@ function verdict({ answer: a, pipeline, trace }: AnswerEvent): string | null {
     return pipeline === "baseline" ? "The basic method does not quote its sources. Check this answer yourself." : "This answer has no quote to back it up. Check it before relying on it.";
   if (a.dropped_citations) return "One or more quotes did not match the source and were removed. Read the sections before relying on this.";
   if (!a.grounded) return "Part of this answer has no quote behind it. Read the sections before relying on it.";
+  if (a.uncited?.length)
+    return `No quote was found for the underlined ${a.uncited.length > 1 ? "sentences" : "sentence"}. Read the sections before relying on ${a.uncited.length > 1 ? "them" : "it"}.`;
   return null;
 }
 

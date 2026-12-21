@@ -18,3 +18,11 @@ Notes from building and testing LexRAG before the switch to Cohere reranking.
 - **Silent eval corruption.** Provider rate-limit errors were being caught as "bad output" and turned into
   "not covered" refusals, which made one pipeline look like it refused 84% of questions. Rate limits now abort
   the eval run (and show a "try again" message in the app) instead of being recorded as answers.
+- **Real quotes, unquoted sentences.** Checking every quote says nothing about a sentence that has none: 45% of tested
+  answers had at least one. Most did restate a source, so flagging them all would have been noise. Matching words, numbers
+  and "not" against the sources gave most of them a word-for-word quote, and 15% of answers still carry a warning.
+- **Extra context can hurt.** Putting every section named in a question first dropped "first result right" from 90.6 to
+  88.4, because sections are often named in passing. Adding them second, with table entries on top of the usual six
+  sections, brought it back to 90.6 with recall unchanged.
+- **Tables contradict text.** The First Schedule's punishment column gives only the repeat-offence range for theft, and its
+  own notes say it does not set the punishment. That column is not indexed.

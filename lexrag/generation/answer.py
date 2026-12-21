@@ -16,10 +16,12 @@ from langchain_core.output_parsers import StrOutputParser
 from pydantic import ValidationError
 
 from lexrag.generation.citation_check import insert_missing_markers, label_for_ref, verify
+from lexrag.generation.coverage import cover
 from lexrag.logger.custom_logger import GLOBAL_LOGGER as log
 from lexrag.model.models import NOT_COVERED, GroundedAnswer, LLMAnswer
 from lexrag.prompts.prompt_library import PROMPT_REGISTRY
 from lexrag.query.llm_call import is_infra_error
+from lexrag.retrieval.lookup import is_table
 from lexrag.retrieval.types import RetrievedChunk
 
 RETRY_FEEDBACK = (
@@ -56,13 +58,20 @@ class GenerationStats:
 def fit_budget(chunks: list[RetrievedChunk], max_chars: int) -> list[RetrievedChunk]:
     """Keep top-ranked chunks until the character budget is spent (always at least one, truncated if needed).
     Applied in rank order, *before* any long-context reordering."""
-    kept, used = [], 0
+    kept, full = [], False
+    used = sum(len(c.content) for c in chunks if is_table(c))      # a few short lines that come last: room is kept
     for c in chunks:
+        if is_table(c):
+            kept.append(c)
+            continue
+        if full:
+            continue
         if used + len(c.content) > max_chars:
             if not kept:
                 c.content = c.content[:max_chars]
                 kept.append(c)
-            break
+            full = True
+            continue
         kept.append(c)
         used += len(c.content)
     return kept
@@ -126,7 +135,8 @@ def generate_grounded(llm, question: str, chunks: list[RetrievedChunk], chat_his
         text, inserted = insert_missing_markers(check.answer, check.citations)
         # grounded: ≥1 verified citation, no citation dropped, and no marker pointing at unverified support
         grounded = bool(check.citations) and check.dropped == 0 and not check.unsupported_markers
-        answer = GroundedAnswer(answerable=True, answer=text, citations=check.citations,
+        text, citations, uncited = cover(text, check.citations, chunks) if check.citations else (text, [], [])
+        answer = GroundedAnswer(answerable=True, answer=text, citations=citations, uncited=uncited,
                                 confidence=raw.confidence if check.citations else "low", grounded=grounded,
                                 dropped_citations=check.dropped, markers_inserted=inserted, attempts=attempt)
         if check.citations:

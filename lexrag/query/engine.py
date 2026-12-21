@@ -25,6 +25,7 @@ from lexrag.query.hyde import hypothetical_passage
 from lexrag.query.llm_call import CallStats, is_infra_error
 from lexrag.query.multi_query import expand_queries
 from lexrag.query.planner import QueryPlan, explicit_acts, plan_query
+from lexrag.retrieval.lookup import MAX_ENTRIES, is_table
 from lexrag.retrieval.pipeline import RetrievalPipeline
 from lexrag.retrieval.post import dedupe
 from lexrag.retrieval.types import Filters, RetrievedChunk
@@ -61,11 +62,12 @@ class QueryBundle:
 
 
 def interleave(lists: list[list[RetrievedChunk]], k: int) -> list[RetrievedChunk]:
-    """Round-robin merge: a1, b1, c1, a2, b2, … (duplicates dropped), first k."""
+    """Round-robin merge: a1, b1, c1, a2, b2, … (duplicates dropped), first k. First Schedule entries come on top of k."""
     merged: list[RetrievedChunk] = []
     for i in range(max((len(x) for x in lists), default=0)):
         merged.extend(lst[i] for lst in lists if i < len(lst))
-    return dedupe(merged)[:k]
+    merged = dedupe(merged)
+    return [c for c in merged if not is_table(c)][:k] + [c for c in merged if is_table(c)][:MAX_ENTRIES]
 
 
 class TransformError(RuntimeError):

@@ -10,6 +10,7 @@ from lexrag.db.repo import NOT_EXPIRED
 class Filters:
     acts: list[str] | None = None          # e.g. ['bns'] when the question says "under BNS"
     session_id: str | None = None          # uploads scope (Phase 6)
+    tables: bool = False                   # search the First Schedule table instead of the text of the acts
 
 
 @dataclass
@@ -46,6 +47,8 @@ def filter_sql(filters: Filters | None) -> tuple[str, dict]:
     scoped: one session's uploads, or (without a session_id) the public corpus only."""
     filters = filters or Filters()
     clauses, params = [], {}
+    if not filters.session_id:
+        clauses.append(f"c.chunk_type {'=' if filters.tables else '<>'} 'table'")
     if filters.acts:
         clauses.append("c.act = ANY(:acts)")
         params["acts"] = filters.acts

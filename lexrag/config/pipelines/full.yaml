@@ -1,3 +1,4 @@
 # Everything that helped in the ablation (see evals/results/latest.md).
 extends: step10_crag
 description: "full stack"
+lookup: true

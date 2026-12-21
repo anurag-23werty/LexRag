@@ -85,7 +85,7 @@ export function Reader() {
                 {g.items.map((it) => (
                   <li key={it.slug}>
                     <Link href={href(act, it.slug)} prefetch={false} scroll={false} aria-current={it.slug === at ? "page" : undefined}>
-                      <span>{it.label.replace(/^(Section|Article) /, "")}</span>
+                      <span>{it.label.replace(/^(Section|Article|First Schedule entry for) /, "")}</span>
                       {it.title !== it.label && <span>{it.title}</span>}
                     </Link>
                   </li>
