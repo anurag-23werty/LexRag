@@ -174,6 +174,9 @@ class Runner:
                  item.question, [t.model_dump() for t in item.chat_history]]
         if uses_query_side(config):     # only then: keeps Phase 4 cache keys valid
             parts += [[PROMPT_REGISTRY[p].pretty_repr() for p in QUERY_PROMPTS], load_config().get("query_llm")]
+        # answers made from another index (another embedding model) must not be reused; v1 keeps its old keys
+        if (version := service.retriever.config.chunking.version) != "v1":
+            parts.append(["index", version])
         key = cache.make_key(*parts)
         if (hit := cache.get(key)) is not None:
             return hit

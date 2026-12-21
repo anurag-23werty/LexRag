@@ -23,7 +23,9 @@ services:
         sync: false
       - key: OPENROUTER_API_KEY    # optional paid alternative: also set LLM_PROVIDER=openrouter
         sync: false
-      - key: MISTRAL_API_KEY
+      - key: CLOUDFLARE_ACCOUNT_ID  # embeddings (Workers AI free tier)
+        sync: false
+      - key: CLOUDFLARE_API_TOKEN   # limited to Workers AI: never the Global API Key
         sync: false
       - key: COHERE_API_KEY        # reranking (free trial key); without it reranking runs on the CPU (~36 s)
         sync: false

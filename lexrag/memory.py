@@ -87,7 +87,7 @@ def recall(user: str | None, question: str, embedder) -> list[str]:
     saved = facts(user)
     if len(saved) > IN_PROMPT:
         try:
-            [vec] = embedder.embed_uncached([question])
+            [vec] = embedder.embed_uncached([question], query=True)
             with get_engine().connect() as conn:
                 return list(conn.execute(text("""
                     SELECT fact FROM memories WHERE user_id = :u

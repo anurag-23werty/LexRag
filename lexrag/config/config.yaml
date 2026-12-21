@@ -1,6 +1,9 @@
 embedding_model:
-  provider: "mistral"
-  model_name: "mistral-embed"
+  provider: "cloudflare"         # Workers AI free tier
+  model_name: "@cf/qwen/qwen3-embedding-0.6b"
+  dimensions: 1024
+  # sent with every question; changing it changes only question vectors, so the law needs no re-embedding
+  query_instruction: "Given a question about Indian law, retrieve the statute provisions that answer it"
 
 retriever:
   top_k: 10
@@ -10,8 +13,8 @@ retriever:
   lambda_mult: 0.5  # Diversity vs relevance (0=max diversity, 1=max relevance)
 
 ingestion:
-  version: "v1"            # bump when parsing/chunking changes, so old and new indexes can be compared
-  embed_batch_size: 64
+  version: "v2"            # bump (with ChunkingCfg.version) when parsing, chunking or the embedding model changes, so old and new indexes can be compared
+  embed_batch_size: 32     # Cloudflare's limit per request
   chunking:                # defaults per strategy (see lexrag/ingestion/chunkers.py)
     fixed:           {size: 1000, overlap: 200}
     recursive:       {size: 1000, overlap: 200}   # v0 settings

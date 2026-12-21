@@ -10,7 +10,6 @@ dependencies = [
     "langchain-community>=0.4",
     "langchain-text-splitters>=1.1.2",
     "langchain-groq>=1.0",
-    "langchain-mistralai>=1.0",
     "langgraph>=1.0",
     "faiss-cpu>=1.9",            # legacy v0 store, removed once pgvector is in
     # Parsing

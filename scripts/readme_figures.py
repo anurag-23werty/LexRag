@@ -21,7 +21,7 @@ INK, SOFT, GREEN, PAPER, RULE, MARKER, RED = "#1b1b19", "#4d5549", "#1f4d2b", "#
 RECALL = [  # Recall@5 on the 138 answerable questions
     ("Plain vector search", 60.9, ""), ("One passage per section", 67.4, ""), ("Keyword search added", 72.1, ""),
     ("Reranker added (MiniLM)", 89.9, ""), ("Long questions split up", 92.4, "needs extra model calls"),
-    ("Cohere reranker", 96.0, "live on the site")]
+    ("Cohere reranker", 95.7, "live on the site")]
 
 
 def font(family: str, weight: int) -> str:
@@ -75,7 +75,7 @@ def pipeline() -> None:
         wire("M156 150H184"),
         box(186, 108, 182, 84, "Make it complete", ("only for follow-ups",), .09),
         wire("M368 150H388V80H414"), wire("M368 150H388V220H414"),
-        box(416, 38, 210, 84, "Search by meaning", ("mistral-embed, pgvector", "best 30 clauses"), .18),
+        box(416, 38, 210, 84, "Search by meaning", ("Qwen3 vectors, pgvector", "best 30 clauses"), .18),
         box(416, 178, 210, 84, "Search by keyword", ("Postgres full text", "best 30 clauses"), .18),
         wire("M626 80H654V136H678"), wire("M626 220H654V164H678"),
         box(680, 108, 256, 84, "Merge the two lists", ("reciprocal rank fusion", "best 30 clauses"), .27),
@@ -166,10 +166,10 @@ def system() -> None:
         t(242, 120, "ask", "s m"), t(242, 178, "stream", "s m"),
         box(280, 60, 300, 164, "FastAPI on Render", ("serves the site and the API", "runs the LangGraph pipeline", "limits requests, streams progress"), .12),
         wire("M580 100H626V56H678"), wire("M580 142H678"), wire("M580 184H626V228H678"),
-        box(680, 20, 256, 72, "Neon", ("Postgres with pgvector",), .24), box(680, 106, 256, 72, "Mistral and Cohere", ("embeddings, reranking",), .36),
+        box(680, 20, 256, 72, "Neon", ("Postgres with pgvector",), .24), box(680, 106, 256, 72, "Cloudflare and Cohere", ("embeddings, reranking",), .36),
         box(680, 192, 256, 72, "Groq", ("gpt-oss-20b writes the answer",), .48)]
     svg("system", 960, 284, "What runs where",
-        "The browser talks to one FastAPI container on Render, which uses Neon Postgres, Mistral for embeddings, Cohere for "
+        "The browser talks to one FastAPI container on Render, which uses Neon Postgres, Cloudflare for embeddings, Cohere for "
         "reranking and Groq for the language model.", "".join(b))
 
 

@@ -18,10 +18,10 @@ for now; Supabase Storage is supported for durable uploads ([roadmap](ROADMAP.md
    ```
    Some networks block outbound port 5432; use another network if the connection times out.
 2. **Render:** New → Blueprint → this repo (`render.yaml`, branch `main`). Enter `GROQ_API_KEY`,
-   `MISTRAL_API_KEY`, `COHERE_API_KEY` and `DATABASE_URL` (the Neon string). Without a Cohere key the app reranks
+   `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` (limited to Workers AI), `COHERE_API_KEY` and `DATABASE_URL` (the Neon string). Without a Cohere key the app reranks
    on the server, which is far slower on the free plan. Check `/api/health` returns `"status": "ok"`.
    `"problem": "key"` means the model provider rejected its API key; `"credit"`, that the account needs credit;
-   `"search": "keyword-only"`, that Mistral refused to embed questions (the log says why).
+   `"search": "keyword-only"`, that Cloudflare refused to embed questions (the log says why).
 3. **Optional, durable uploads:** create a Supabase project, run
    `STORAGE_BACKEND=supabase uv run python -m lexrag.storage.supabase_store` to create the private buckets, then
    set `STORAGE_BACKEND=supabase`, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` on Render.
@@ -34,7 +34,7 @@ for now; Supabase Storage is supported for durable uploads ([roadmap](ROADMAP.md
    5. Set `FIREBASE_PROJECT_ID` and `FIREBASE_API_KEY` on Render (and in `.env` to try it locally). Both are public
       values that every visitor's browser receives. No service account or private key is needed.
 5. **Optional, CI secrets** (retrieval gate): `EVAL_DATABASE_URL` (Neon),
-   `MISTRAL_API_KEY`, `GROQ_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`.
+   `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `GROQ_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`.
 
 CI (`.github/workflows/ci.yml`) runs ruff and pytest against a pgvector service, builds the website, then a retrieval regression gate
 on the dev split (`evals/gate.yaml`): a change that drops recall@5, Hit@5 or MRR below the floors fails the build.

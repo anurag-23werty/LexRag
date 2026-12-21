@@ -17,7 +17,8 @@ def env(monkeypatch):
     monkeypatch.setattr(model_loader, "load_dotenv", lambda *a, **k: None)
     for k in ("apikeyliveclass", "OPENROUTER_API_KEY", "GROQ_API_KEY", "LLM_PROVIDER"):
         monkeypatch.delenv(k, raising=False)
-    monkeypatch.setenv("MISTRAL_API_KEY", "m-test")
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "acc-test")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "cf-test")
     return monkeypatch
 
 

@@ -20,7 +20,7 @@ class FakeEmbedder:
     def __init__(self):
         self.down = False
 
-    def embed_uncached(self, texts):
+    def embed_uncached(self, texts, query=False):
         if self.down:
             raise RuntimeError("down")
         return [[1.0 if w in t.lower() else 0.001 for w in ("bail", "rent")] + [0.001] * 1022 for t in texts]

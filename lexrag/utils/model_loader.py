@@ -3,7 +3,6 @@ import sys
 import json
 from dotenv import load_dotenv
 from lexrag.utils.config_loader import load_config
-from langchain_mistralai import MistralAIEmbeddings
 from groq import APIConnectionError, InternalServerError, RateLimitError
 from langchain_groq import ChatGroq
 from langchain_openai import ChatOpenAI
@@ -14,7 +13,7 @@ GROQ_OUTAGES = (RateLimitError, APIConnectionError, InternalServerError)     # t
 
 
 class ApiKeyManager:
-    REQUIRED_KEYS = ["MISTRAL_API_KEY"]
+    REQUIRED_KEYS = ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"]
     LLM_KEYS = ["GROQ_API_KEY", "OPENROUTER_API_KEY"]     # at least one; the first one present is the default provider
     def __init__(self):
         self.api_keys = {}
@@ -67,10 +66,13 @@ class ModelLoader:
 
     def load_embeddings(self):
         try:
-            model_name = self.config["embedding_model"]["model_name"]
-            log.info("Loading embedding model", model=model_name)
-            return MistralAIEmbeddings(model=model_name,
-                                       api_key=self.api_key_mgr.get("MISTRAL_API_KEY"))
+            from lexrag.ingestion.cloudflare import CloudflareEmbeddings
+
+            cfg = self.config["embedding_model"]
+            log.info("Loading embedding model", model=cfg["model_name"])
+            return CloudflareEmbeddings(self.api_key_mgr.get("CLOUDFLARE_ACCOUNT_ID"),
+                                        self.api_key_mgr.get("CLOUDFLARE_API_TOKEN"), cfg["model_name"],
+                                        cfg["query_instruction"], cfg["dimensions"])
         except Exception as e:
             log.error("Error loading embedding model", error=str(e))
             raise DocumentPortalException("Failed to load embedding model", sys)

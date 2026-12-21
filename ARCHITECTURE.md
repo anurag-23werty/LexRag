@@ -164,7 +164,7 @@ Each statute is stored as a `document` with `doc_type = 'statute'` and `act` met
 - **Metadata:** `act, part, chapter, article_no, section_no, page, heading, chunk_type, parent_id`.
 
 ### 4.5 Embed
-- Default `mistral-embed` (1024 dims) through the existing `ModelLoader`.
+- Default Qwen3-Embedding-0.6B on Cloudflare Workers AI (1024 dims; `mistral-embed` until December 2026) through the existing `ModelLoader`.
 - Ablation: `BAAI/bge-small-en-v1.5` (local, 384 dims).
 - Batches of 64, retried with exponential backoff, results cached by `sha256(text + model)`.
 
@@ -199,7 +199,7 @@ docling blocks
     axes, trend}
    → text = caption + description
      + visible_text
-   → mistral-embed → chunks.embedding
+   → Qwen3 embedding → chunks.embedding
    (chunk_type='image', image_id)
 ```
 

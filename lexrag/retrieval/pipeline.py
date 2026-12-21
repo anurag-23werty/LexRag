@@ -30,7 +30,7 @@ PIPELINES_DIR = Path(__file__).resolve().parents[1] / "config" / "pipelines"
 class ChunkingCfg(BaseModel):
     strategy: Literal["fixed", "recursive", "structure_aware", "parent_child"] = "structure_aware"
     contextual: Literal["none", "structural", "llm"] = "none"
-    version: str = "v1"
+    version: str = "v2"                          # v1 = mistral-embed vectors, v2 = Qwen3; never mixed
 
     @property
     def index_version(self) -> str:
@@ -144,15 +144,18 @@ class RetrievalPipeline:
         hyde_vec = None
         self.degraded = False
         if needs_vec:
-            texts = list(dict.fromkeys([*queries, rerank_query] + ([hyde_text] if hyde_text and use_dense else [])))
+            texts = list(dict.fromkeys([*queries, rerank_query]))
             try:
-                vecs = dict(zip(texts, self.embedder.embed(texts), strict=True))
+                # with a keyword fallback at hand, a visitor shouldn't wait through long retries
+                vecs = dict(zip(texts, self.embedder.embed_queries(texts, retries=2 if self.allow_sparse_fallback else 5),
+                                strict=True))
+                if hyde_text and use_dense:              # an imagined passage, so it is embedded as a passage
+                    [hyde_vec] = self.embedder.embed([hyde_text])
             except Exception as e:
                 if not self.allow_sparse_fallback or cfg.retrieval.mode == "dense":
                     raise
                 log.error("embedding failed; falling back to keyword-only retrieval", error=str(e)[:300])
                 self.degraded = True
-            hyde_vec = vecs.get(hyde_text) if hyde_text else None
         timings["embed"] = time.perf_counter() - t
 
         t = time.perf_counter()

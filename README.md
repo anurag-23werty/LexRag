@@ -11,7 +11,7 @@ quiet spell takes about a minute to wake up)
 
 | | |
 |---|---|
-| Finds the sections a question needs (Recall@5, 138 questions) | **96.0%**, up from 60.9% for plain vector search |
+| Finds the sections a question needs (Recall@5, 138 questions) | **95.7%**, up from 60.9% for plain vector search |
 | Answers or refuses correctly (31 questions, before the switch to Cohere) | **96.8%**, up from 83.9% |
 | Time to answer a new question on the live site | **3.7 to 8.5 s**, down from 40 to 70 s |
 | Hosting, database, language model and reranker | All on free plans |
@@ -57,11 +57,11 @@ when nothing is relevant (corrective RAG). It uses the local reranker.
 
 ### What runs where
 
-![The browser talks to FastAPI on Render, which uses Neon Postgres, Mistral, Cohere and Groq.](docs/figures/system.svg)
+![The browser talks to FastAPI on Render, which uses Neon Postgres, Cloudflare, Cohere and Groq.](docs/figures/system.svg)
 
 ## Results
 
-![Recall@5: plain vector search 60.9, one passage per section 67.4, keyword search 72.1, MiniLM reranker 89.9, long questions split up 92.4, Cohere reranker 96.0.](docs/figures/recall.svg)
+![Recall@5: plain vector search 60.9, one passage per section 67.4, keyword search 72.1, MiniLM reranker 89.9, long questions split up 92.4, Cohere reranker 95.7.](docs/figures/recall.svg)
 
 Each technique is a YAML file that adds one change to the one before, so every step was measured alone on the same
 questions. The Cohere version keeps the steps up to whole-section expansion and doesn't split questions.
@@ -74,7 +74,7 @@ questions. The Cohere version keeps the steps up to whole-section expansion and 
 | + reranker (MiniLM, on the server) | 89.9 | 79.7 | 86.0 | 65.4 |
 | + clause search with whole sections, reordered | 88.4 | 80.4 | 86.9 | 61.5 |
 | + long questions split up | 92.4 | 79.7 | 87.2 | 69.2 |
-| **Live site:** whole sections + Cohere reranker | **96.0** | **90.6** | **94.8** | **82.7** |
+| **Live site:** whole sections + Cohere reranker | **95.7** | **90.6** | **95.0** | **80.8** |
 
 **Answer quality**, on 31 development questions, marked by `qwen3.8-27b` (a different model family from the one that
 writes the answers):
@@ -88,6 +88,9 @@ writes the answers):
 | Live site's method, with its earlier reranker | **96.8** | 88.4 | 73.0 | 96.0 |
 
 **Read these with care**
+- The live site's row in the first table uses Qwen3 embeddings from Cloudflare, which replaced `mistral-embed` in December
+  2026. The other rows, and the answer-quality table, were measured with `mistral-embed`. The live setup scored 96.0 with
+  it, so the change made no real difference there. Plain vector search gains the most: 76.8 with Qwen3, against 60.9.
 - 150 of the 165 test questions were written by a model and have not been reviewed by a person; 15 are hand-written.
 - The marking model has not been compared with human marks yet, and 31 questions is a small set. A few points either way
   may be noise.
@@ -153,10 +156,11 @@ Plans and finish lines for each are in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Run it yourself
 
-You need Docker, [uv](https://docs.astral.sh/uv/), Node 24 and API keys from Groq and Mistral. A Cohere key is optional.
+You need Docker, [uv](https://docs.astral.sh/uv/), Node 24 and API keys from Groq and Cloudflare
+(Workers AI, free). A Cohere key is optional.
 
 ```bash
-cp .env.example .env          # add GROQ_API_KEY and MISTRAL_API_KEY, and COHERE_API_KEY if you have one
+cp .env.example .env          # add GROQ_API_KEY, CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN (and COHERE_API_KEY)
 uv sync                       # install dependencies
 docker compose up -d          # Postgres 16 + pgvector (schema applied automatically)
 uv run python -m lexrag.db.session   # (re)apply schema, check connection
@@ -171,7 +175,7 @@ uv run python scripts/ingest.py --dry-run --strategies fixed,recursive,structure
 uv run python scripts/ingest.py --strategies parent_child --context structural
 ```
 
-Each run writes one **index version** per strategy (e.g. `parent_child+ctx_struct@v1`), so different chunking
+Each run writes one **index version** per strategy (e.g. `parent_child+ctx_struct@v2`), so different chunking
 strategies live side by side in the `chunks` table for comparison. Embeddings and LLM context prefixes are cached
 in Postgres, so re-runs are free.
 

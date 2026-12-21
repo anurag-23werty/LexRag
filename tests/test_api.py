@@ -1,5 +1,5 @@
 """API tests: SSE chat, persistence, feedback, rate limits, uploads (validation, indexing, privacy), eval routes.
-Fake LLMs/retriever/embedder: no Groq or Mistral calls. Needs Postgres (skipped otherwise)."""
+Fake LLMs/retriever/embedder: no Groq or Cloudflare calls. Needs Postgres (skipped otherwise)."""
 import json
 import uuid
 
@@ -95,18 +95,18 @@ def test_health_reports_keyword_only_search(client, monkeypatch):
 
     from lexrag.ingestion import embed
 
-    class Unpaid:
+    class Refused:
         def embed_documents(self, texts):
-            r = httpx.Response(402, request=httpx.Request("POST", "https://api.mistral.ai"))
-            raise httpx.HTTPStatusError("402", request=r.request, response=r)
+            r = httpx.Response(401, request=httpx.Request("POST", "https://api.cloudflare.com"))
+            raise httpx.HTTPStatusError("401", request=r.request, response=r)
 
     monkeypatch.setattr(embed, "last_problem", None)
     assert client.get("/api/health").json()["search"] == "unknown"
-    with pytest.raises(RuntimeError, match="paid plan"):
-        embed.CachedEmbedder(Unpaid()).embed_uncached(["x"])
+    with pytest.raises(RuntimeError, match="rejected the login"):
+        embed.CachedEmbedder(Refused()).embed_uncached(["x"])
     assert (h := client.get("/api/health").json())["search"] == "keyword-only" and h["status"] == "degraded"
-    Unpaid.embed_documents = lambda self, texts: [[0.0]] * len(texts)
-    embed.CachedEmbedder(Unpaid()).embed_uncached(["x"])
+    Refused.embed_documents = lambda self, texts: [[0.0]] * len(texts)
+    embed.CachedEmbedder(Refused()).embed_uncached(["x"])
     assert client.get("/api/health").json()["search"] == "ok"
 
 
@@ -118,7 +118,6 @@ def test_startup_key_check(monkeypatch, status, answers):
 
     provider_status.reset()
     monkeypatch.setenv("GROQ_API_KEY", "gsk_test")
-    monkeypatch.setenv("MISTRAL_API_KEY", "test")
     monkeypatch.setenv("LLM_PROVIDER", "groq")
     monkeypatch.setattr("httpx.get", lambda url, **k: httpx.Response(status))
     provider_status.check_key()

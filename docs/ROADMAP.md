@@ -3,12 +3,11 @@
 What's left, in priority order. Each item says why it matters, the plan, and what counts as done.
 
 ## Fix first
-- **Embeddings.** Since 21 December 2026 Mistral refuses requests without a paid plan (HTTP 402), so new questions are
-  matched by keywords only. Move to an embedding service that stays free or cheap, re-embed the 15,002 passages, and
-  compare retrieval scores before switching. **Done when** `/api/health` shows `"search": "ok"` and recall is no worse.
 - **First Schedule of the BNSS.** It lists which offences are bailable and cognizable, and it is not indexed, so the app
   can explain bail rules but cannot say whether a given offence is bailable. **Done when** "Is theft bailable?" is
   answered with a quote from the schedule.
+- **Rerun the middle steps with Qwen3.** The live setup is measured with the new embeddings; the reranker-only, contextual
+  and Thorough steps still show their `mistral-embed` scores.
 - **Sections asked for by number.** "What is the punishment under section 303 of the BNS?" can miss section 303 itself.
   Look the section up directly when a question names it.
 
@@ -48,7 +47,7 @@ What's left, in priority order. Each item says why it matters, the plan, and wha
 - **Why:** the demo stores uploads on the container disk, so they vanish on restart, and the CI retrieval gate
   is skipped until its secrets are set.
 - **Plan:** create a Supabase project, set `STORAGE_BACKEND=supabase` and its keys on Render, and add the GitHub
-  secrets (`EVAL_DATABASE_URL`, `MISTRAL_API_KEY`, `GROQ_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`).
+  secrets (`EVAL_DATABASE_URL`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `GROQ_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`).
 - **Done when:** uploads survive redeploys and every push runs the
   retrieval gate against the real index.
 

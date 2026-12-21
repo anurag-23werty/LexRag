@@ -63,7 +63,7 @@ def test_evals_fail_instead_of_falling_back(cohere):
 
 def test_uploads_are_never_sent_to_cohere(cohere, monkeypatch):
     p = pl.load_pipeline("side_cohere_fast")
-    monkeypatch.setattr(p, "_embedder", type("E", (), {"embed": lambda self, ts: [[0.0]] * len(ts)})())
+    monkeypatch.setattr(p, "_embedder", type("E", (), {"embed_queries": lambda self, ts, retries=5: [[0.0]] * len(ts)})())
     monkeypatch.setattr(p, "_candidates", lambda q, f, v: chunks())
     monkeypatch.setattr(pl, "expand_parents", lambda c: c)
     p.retrieve("q", Filters(session_id="session-1"))
