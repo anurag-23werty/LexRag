@@ -5,6 +5,8 @@ What's left, in priority order. Each item says why it matters, the plan, and wha
 ## Fix first
 - **Rerun the middle steps with Qwen3.** The live setup is measured with the new embeddings; the reranker-only, contextual
   and Thorough steps still show their `mistral-embed` scores.
+- **Answer test with the law graph.** Search scores are in; the 31-question answer test ran out of Groq's daily quota after 7
+  (all correct). **Done when** it has finished with no drop from 31 of 31.
 - **Old section numbers.** People still know the IPC and CrPC numbers. Asked only for "section 302 IPC", the app now
   refuses instead of answering from the wrong section. An official table of old and new numbers would let it answer.
   **Done when** "section 302 IPC" opens section 103 of the BNS.

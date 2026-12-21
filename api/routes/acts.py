@@ -13,6 +13,7 @@ from sqlalchemy import text
 
 from lexrag.db.session import get_engine
 from lexrag.generation.citation_check import label_for_ref
+from lexrag.lawgraph.store import neighbours
 
 router = APIRouter(prefix="/acts")
 ACTS = ("constitution", "bns", "bnss", "bsa")
@@ -134,6 +135,15 @@ def _entry(ref: str, item: dict) -> dict:
     return {"slug": ref.partition("/")[2], "label": label_for_ref(ref).rpartition(",")[0], "title": title}
 
 
+def _links(linked: list, out: bool) -> list[dict]:
+    """Provisions this one refers to (or that refer to it), in reading order."""
+    data, found = corpus(), []
+    for act in ACTS:
+        refs = {n.ref for n in linked if n.out == out}
+        found += [{"act": act, **_entry(r, it)} for r, it in data.get(act, {"items": {}})["items"].items() if r in refs]
+    return found
+
+
 @router.get("")
 def list_acts():
     data = corpus()
@@ -160,7 +170,8 @@ def provision(act: str, slug: str):
 
     def neighbour(j: int) -> dict | None:
         return _entry(refs[j], a["items"][refs[j]]) if 0 <= j < len(refs) else None
-    return {"act": act, "act_title": a["title"], "ref": ref, **_entry(ref, it), "group": it["group"],
+    linked = neighbours([ref])
+    return {"act": act, "act_title": a["title"], "ref": ref, "refers_to": _links(linked, True), "referred_by": _links(linked, False), **_entry(ref, it), "group": it["group"],
             "note": _TABLE_NOTE if re.search(r"-first-\d", ref) else None,
             "page": it["page"], "source_url": a["source_url"], "body": join_parts(it["parts"]),
             "prev": neighbour(i - 1), "next": neighbour(i + 1)}

@@ -56,6 +56,10 @@ export interface Contents {
   source_url: string | null;
   items: (Entry & { group: string })[];
 }
+export interface LinkedEntry extends Entry {
+  act: ActId;
+}
+
 export interface Provision extends Entry {
   act: ActId;
   act_title: string;
@@ -65,6 +69,8 @@ export interface Provision extends Entry {
   source_url: string | null;
   body: string;
   note?: string | null;
+  refers_to?: LinkedEntry[];
+  referred_by?: LinkedEntry[];
   prev: Entry | null;
   next: Entry | null;
 }

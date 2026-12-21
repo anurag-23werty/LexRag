@@ -125,6 +125,13 @@ select, input[type="search"], input:not([type]) { background: var(--white); bord
 .statute .note { font-size: 1.0313rem; }
 .statute mark { padding: 0.08em 0; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .provision > footer { margin-top: 2rem; font-size: 0.9375rem; }
+.provision .links { margin-top: 1rem; }
+.provision .links h3, .provision .links summary { font: inherit; font-weight: 600; }
+.provision .links summary { cursor: pointer; }
+.provision .links ul { list-style: none; margin: 0.35rem 0 0; padding: 0; display: grid; gap: 0.3rem; }
+.provision .links li > * { background: none; border: 0; padding: 0; font: inherit; line-height: 1.45; text-align: left; text-decoration: none; color: #3f4a3c; cursor: pointer; }
+.provision .links li b { font-weight: 600; color: var(--green); }
+.provision .links li > *:hover b { text-decoration: underline; text-underline-offset: 0.18em; }
 .provision footer nav { display: flex; justify-content: space-between; gap: 1rem; margin-top: 1rem; border-top: 1px solid var(--ledger-line); padding-top: 0.75rem; }
 .provision footer .turn { background: none; border: 0; padding: 0; text-align: left; color: var(--green); font-weight: 600; }
 .provision footer .turn.next { text-align: right; }

@@ -21,6 +21,7 @@ COPY api ./api
 COPY evals ./evals
 RUN uv sync --frozen --no-dev
 RUN /app/.venv/bin/python -c "from flashrank import Ranker; Ranker(model_name='ms-marco-MiniLM-L-12-v2', cache_dir='/app/.cache/flashrank')"
+RUN /app/.venv/bin/python -m lexrag.lawgraph build
 
 FROM python:3.13-slim
 RUN useradd --create-home --uid 1000 app && mkdir -p /app/logs && chown -R app:app /app

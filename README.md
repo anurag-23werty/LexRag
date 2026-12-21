@@ -11,7 +11,7 @@ quiet spell takes about a minute to wake up)
 
 | | |
 |---|---|
-| Finds the sections a question needs (Recall@5, 138 questions) | **95.7%**, up from 60.9% for plain vector search |
+| Finds the sections a question needs (Recall@5, 138 questions) | **97.1%**, up from 60.9% for plain vector search |
 | Answers or refuses correctly (31 questions) | **31 of 31**, up from 26 |
 | Time to answer a new question on the live site | **3.7 to 8.5 s**, down from 40 to 70 s |
 | Hosting, database, language model and reranker | All on free plans |
@@ -41,6 +41,17 @@ It is for study, not legal advice.
 A quote must appear in the cited section word for word. A similarity score isn't enough for law: change "three years" to
 "seven years" in a long quote and it is still 98% similar. Quotes that fail are dropped along with their markers. If none pass, the answer is written once more. The section number shown
 to you always comes from the database, so the model can't invent one.
+
+### The law graph
+
+Sections depend on each other. Article 357 says what Parliament can do once the President takes over a State, but the
+takeover itself is in Article 356, which it names. The question may share few words with Article 356, so search misses it.
+
+Code reads every reference in the four acts ("punishable under section 64", "sections 103 to 105 of the Bharatiya Nyaya
+Sanhita") and stores 1,725 links in [LadybugDB](https://github.com/LadybugDB/ladybug), a graph database that runs inside
+the app. After reranking, links are followed one step from the best two results, and the two closest to the question are
+added. No model writes the links, and each one keeps the words it came from. A hand check of 60 random links found no
+mistakes. Every section's page also lists what it refers to and what refers to it.
 
 ### How the law is indexed
 
@@ -79,7 +90,8 @@ questions. The Cohere version keeps the steps up to whole-section expansion and 
 | + reranker (MiniLM, on the server) | 89.9 | 79.7 | 86.0 | 65.4 |
 | + clause search with whole sections, reordered | 88.4 | 80.4 | 86.9 | 61.5 |
 | + long questions split up | 92.4 | 79.7 | 87.2 | 69.2 |
-| **Live site:** whole sections + Cohere reranker | **95.7** | **90.6** | **95.0** | **80.8** |
+| Whole sections + Cohere reranker | 95.7 | **90.6** | **95.0** | 80.8 |
+| **Live site:** + law graph | **97.1** | **90.6** | **95.0** | **88.5** |
 
 **Answer quality**, on 31 development questions, marked by `qwen3.8-27b` (a different model family from the one that
 writes the answers):
@@ -94,9 +106,12 @@ writes the answers):
 | **Live site:** Qwen3 embeddings + Cohere reranker | **100.0** | not marked | not marked | **100.0** |
 
 **Read these with care**
-- The live site's row in the first table uses Qwen3 embeddings from Cloudflare, which replaced `mistral-embed` in December
+- The last two rows of the first table use Qwen3 embeddings from Cloudflare, which replaced `mistral-embed` in December
   2026. The other rows, and all but the last row of the answer-quality table, were measured with `mistral-embed`. The live setup scored 96.0 with
   it, so the change made no real difference there. Plain vector search gains the most: 76.8 with Qwen3, against 60.9.
+- The law graph has an advantage on the multi-hop questions: 25 of the 26 were generated from pairs of sections that refer to
+  each other. On 30 everyday questions written separately, Recall@5 went from 91.7 to 93.3, which is one question.
+- The answer-quality table was measured before the law graph was added.
 - 150 of the 165 test questions were written by a model and have not been reviewed by a person; 15 are hand-written.
 - The marking model has not been compared with human marks yet, and 31 questions is a small set. A few points either way
   may be noise.
@@ -257,6 +272,7 @@ lexrag/
   db/          schema.sql, SQLAlchemy session
   ingestion/   parsers, statute structure, chunkers, contextual prefixes, cached embeddings, indexer
   retrieval/   dense (pgvector), keyword (tsvector), RRF hybrid, reranker, MMR, parent expansion, YAML pipelines
+  lawgraph/    references read from the acts, the LadybugDB graph, adding linked sections to results
   query/       planner (route + act filter + decomposition), multi-query, HyDE, query engine
   graph/       LangGraph state machine, corrective RAG (grade → rewrite → retry → refuse)
   generation/  grounded answers (structured output), citation verification, RAG service (streaming)

@@ -23,7 +23,7 @@ jobs:
         with: {version: "0.11.26", enable-cache: true}
       - run: uv sync --frozen
       - name: lint
-        run: uv run ruff check api evals tests lexrag/query lexrag/graph lexrag/generation lexrag/retrieval lexrag/db lexrag/ingestion/uploads.py
+        run: uv run ruff check api evals tests lexrag/query lexrag/graph lexrag/generation lexrag/retrieval lexrag/db lexrag/lawgraph lexrag/ingestion/uploads.py
       - name: init schema
         run: uv run python -c "from lexrag.db.session import init_db; init_db()"
       - name: tests

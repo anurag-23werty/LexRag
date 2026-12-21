@@ -1,7 +1,9 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { getJSON } from "@/lib/api";
-import type { ActId, Entry, Provision as ProvisionData } from "@/lib/types";
+import { ACTS } from "@/lib/acts";
+import type { ActId, Entry, LinkedEntry, Provision as ProvisionData } from "@/lib/types";
 import { Statute } from "./Statute";
 
 const cache = new Map<string, ProvisionData>();
@@ -23,6 +25,27 @@ function Turn({ to, way, onGo }: { to: Entry | null; way: "Previous" | "Next"; o
       {to.label}
     </button>
   );
+}
+
+/** Sections this one names, or that name it. Long lists (theft is named by dozens) open on request. */
+function Links({ title, items, act, onGo }: { title: string; items?: LinkedEntry[]; act: ActId; onGo: (slug: string) => void }) {
+  if (!items?.length) return null;
+  const list = (
+    <ul>
+      {items.map((x) => {
+        const other = x.act !== act && ACTS.find((a) => a.id === x.act)?.short;
+        const text = <><b>{x.label}{other && `, ${other}`}</b>{x.title !== x.label && ` ${x.title}`}</>;
+        return (
+          <li key={`${x.act}/${x.slug}`}>
+            {other ? <Link href={`/acts/?act=${x.act}&at=${x.slug}`}>{text}</Link>
+              : <button type="button" onClick={() => onGo(x.slug)}>{text}</button>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+  if (items.length <= 5) return <section className="links"><h3>{title}</h3>{list}</section>;
+  return <details className="links"><summary>{title} ({items.length})</summary>{list}</details>;
 }
 
 export function Provision({ act, slug, quotes = NO_QUOTES, onGo, onLoaded }: Props) {
@@ -81,6 +104,8 @@ export function Provision({ act, slug, quotes = NO_QUOTES, onGo, onLoaded }: Pro
             </a>
           </p>
         )}
+        <Links title="Refers to" items={data.refers_to} act={act} onGo={onGo} />
+        <Links title="Referred to by" items={data.referred_by} act={act} onGo={onGo} />
         <nav aria-label="Neighbouring sections">
           <Turn to={data.prev} way="Previous" onGo={onGo} />
           <Turn to={data.next} way="Next" onGo={onGo} />

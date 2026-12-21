@@ -24,5 +24,10 @@ Notes from building and testing LexRAG before the switch to Cohere reranking.
 - **Extra context can hurt.** Putting every section named in a question first dropped "first result right" from 90.6 to
   88.4, because sections are often named in passing. Adding them second, with table entries on top of the usual six
   sections, brought it back to 90.6 with recall unchanged.
+- **A test can favour the thing it tests.** The multi-hop questions were generated from sections that cite each other, so a graph
+  of citations was bound to do well on them (80.8 to 88.5). A second set of 30 everyday questions, written before looking at
+  the graph, showed a much smaller gain (91.7 to 93.3).
+- **Finding a section is not the same as sending it.** The graph found the right section on settling cases, and the
+  12,000-character limit then cut it. Reading a few answers showed this; the search scores did not.
 - **Tables contradict text.** The First Schedule's punishment column gives only the repeat-offence range for theft, and its
   own notes say it does not set the punishment. That column is not indexed.

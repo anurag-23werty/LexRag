@@ -27,6 +27,7 @@ class RetrievedChunk:
     ranks: dict[str, int] = field(default_factory=dict)      # stage → 1-based rank (dense, sparse, rerank…)
     scores: dict[str, float] = field(default_factory=dict)   # stage → raw score
     expanded_from: list[int] = field(default_factory=list)   # child ids merged into this parent
+    linked_from: str | None = None         # added by the law graph: the result it is linked to
 
     @property
     def text_for_rerank(self) -> str:

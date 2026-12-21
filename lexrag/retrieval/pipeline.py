@@ -15,6 +15,7 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
+from lexrag.lawgraph.expand import add_linked
 from lexrag.logger.custom_logger import GLOBAL_LOGGER as log
 from lexrag.retrieval import lookup
 from lexrag.retrieval.dense import dense_search
@@ -73,6 +74,7 @@ class PipelineConfig(BaseModel):
     rerank: RerankCfg = Field(default_factory=RerankCfg)
     post: PostCfg = Field(default_factory=PostCfg)
     lookup: bool = False                         # sections named by number, and the BNSS First Schedule
+    graph: bool = False                          # add provisions the best results refer to (law graph)
     final_k: int = 6                             # chunks handed to the generator
 
 
@@ -182,6 +184,10 @@ class RetrievalPipeline:
                               private=bool(filters and filters.session_id))
         if lookups:
             result = lookup.place(rerank_query, result, cfg.chunking.index_version, want)
+        if cfg.graph and not (filters and filters.session_id):
+            t = time.perf_counter()
+            result = add_linked(result, vecs.get(rerank_query), cfg.chunking.index_version)
+            timings["graph"] = time.perf_counter() - t
         self.last_timings = timings
         return result
 
