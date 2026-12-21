@@ -19,10 +19,11 @@ from langgraph.graph import END, START, StateGraph
 
 from lexrag.generation.answer import GenerationStats, fit_budget, generate_grounded, generate_legacy
 from lexrag.graph import crag
+from lexrag.memory import as_context
 from lexrag.model.models import NOT_COVERED, GroundedAnswer
 from lexrag.prompts.prompt_library import PROMPT_REGISTRY
 from lexrag.query.engine import QueryBundle
-from lexrag.query.rewrite import rewrite_question
+from lexrag.query.rewrite import rewrite_personal, rewrite_question
 from lexrag.retrieval.types import Filters, RetrievedChunk
 
 
@@ -30,6 +31,7 @@ class RAGState(TypedDict, total=False):
     question: str
     chat_history: list
     filters: Filters | None
+    facts: list[str]                      # saved details about the person asking (lexrag/memory.py)
     standalone: str
     bundle: QueryBundle
     ranked: list[RetrievedChunk]          # latest retrieval, rank order
@@ -53,8 +55,13 @@ def build_graph(svc):
 
     def contextualize(state: RAGState) -> dict:
         t = time.perf_counter()
-        q = rewrite_question(svc.llm, state["question"], state.get("chat_history"))
-        return {"standalone": q, "attempts": 0, "tried": [], "trace": {}, "timings": _time(state, "rewrite", t)}
+        q, facts = state["question"], state.get("facts") or []
+        if facts:
+            q, facts = rewrite_personal(svc.llm, q, state.get("chat_history"), facts, engine.stats)
+        else:
+            q = rewrite_question(svc.llm, q, state.get("chat_history"))
+        return {"standalone": q, "facts": facts, "attempts": 0, "tried": [],
+                "trace": {"memory": len(facts)} if facts else {}, "timings": _time(state, "rewrite", t)}
 
     def plan(state: RAGState) -> dict:
         t = time.perf_counter()
@@ -116,12 +123,19 @@ def build_graph(svc):
         t = time.perf_counter()
         pool = state["context"] if cfg.enabled else state["ranked"]
         ctx = svc.retriever.context_order(fit_budget(list(pool), svc.gen_cfg.max_context_chars))
+        facts = state.get("facts") or []
         if svc.gen_cfg.mode == "legacy":
             answer, stats = generate_legacy(svc.llm, state["question"], ctx, state.get("chat_history"))
         else:
-            answer, stats = generate_grounded(svc.llm, state["question"], ctx, state.get("chat_history"),
+            answer, stats = generate_grounded(svc.llm, state["question"] + as_context(facts), ctx, state.get("chat_history"),
                                               svc.gen_cfg.structured_method)
-        return {"answer": answer, "stats": stats, "context": ctx, "timings": _time(state, "generate", t)}
+        update = {}
+        if facts and not answer.answerable:                # saved details must never cost someone an answer
+            answer, again = generate_grounded(svc.llm, state["question"], ctx, state.get("chat_history"),
+                                              svc.gen_cfg.structured_method)
+            stats.add(again)
+            update = {"trace": {k: v for k, v in state["trace"].items() if k != "memory"} | {"personal": True}}
+        return {"answer": answer, "stats": stats, "context": ctx, "timings": _time(state, "generate", t), **update}
 
     def chitchat(state: RAGState) -> dict:
         t = time.perf_counter()

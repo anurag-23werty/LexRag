@@ -23,13 +23,15 @@ pytestmark = pytest.mark.skipif(not _db_available(), reason="Postgres not runnin
 def client(monkeypatch, tmp_path):
     from fastapi.testclient import TestClient
 
-    from api import deps
+    from api import deps, provider_status
     from api.main import create_app
     from lexrag.generation.service import RAGService
     from lexrag.storage.local_store import LocalStore
 
     monkeypatch.setenv("LEXRAG_QUERY_CACHE", "0")
     monkeypatch.setenv("LEXRAG_ANSWER_CACHE", "0")     # tests reuse questions; the cache test turns it back on
+    monkeypatch.setattr("api.provider_status.check_key", lambda: None)
+    provider_status.reset()
     deps._services.clear()
     deps.limiter.reset()
 
@@ -62,6 +64,66 @@ def test_health_and_config(client):
     assert client.get("/api/health").json()["db"] is True
     cfg = client.get("/api/config").json()
     assert cfg["default_pipeline"] in [p["name"] for p in cfg["pipelines"]]
+
+
+@pytest.mark.parametrize(("error", "problem", "says"), [
+    ("AuthenticationError: Error code: 401 - {'error': {'message': 'Invalid API Key'}}", "key", "fault on this site"),
+    ("RateLimitError: Error code: 429 - too many requests", "busy", "few minutes"),
+    ("ValueError: could not use the generated text", "error", "Something went wrong"),      # "geneRATEd" is not a rate limit
+])
+def test_failed_answers_show_in_health_until_one_works(client, monkeypatch, error, problem, says):
+    import api.routes.chat as chat_route
+
+    def broken(_):
+        raise RuntimeError(error)
+
+    working = chat_route.get_service
+    assert client.get("/api/health").json()["answers"] == "unknown"
+    monkeypatch.setattr("api.routes.chat.get_service", broken)
+    [(kind, data)] = events(client.post("/api/chat", json={"session_id": sid(), "message": "hello there"}))
+    assert kind == "error" and says in data["detail"] and "401" not in data["detail"]
+    r = client.get("/api/health")
+    assert r.status_code == 200                                          # Render must not restart over a bad key
+    assert (r.json()["status"], r.json()["answers"], r.json()["problem"]) == ("degraded", "failing", problem)
+    monkeypatch.setattr("api.routes.chat.get_service", working)
+    client.post("/api/chat", json={"session_id": sid(), "message": "hello there"})
+    assert (h := client.get("/api/health").json())["status"] == "ok" and h["answers"] == "ok" and h["problem"] is None
+
+
+def test_health_reports_keyword_only_search(client, monkeypatch):
+    import httpx
+
+    from lexrag.ingestion import embed
+
+    class Unpaid:
+        def embed_documents(self, texts):
+            r = httpx.Response(402, request=httpx.Request("POST", "https://api.mistral.ai"))
+            raise httpx.HTTPStatusError("402", request=r.request, response=r)
+
+    monkeypatch.setattr(embed, "last_problem", None)
+    assert client.get("/api/health").json()["search"] == "unknown"
+    with pytest.raises(RuntimeError, match="paid plan"):
+        embed.CachedEmbedder(Unpaid()).embed_uncached(["x"])
+    assert (h := client.get("/api/health").json())["search"] == "keyword-only" and h["status"] == "degraded"
+    Unpaid.embed_documents = lambda self, texts: [[0.0]] * len(texts)
+    embed.CachedEmbedder(Unpaid()).embed_uncached(["x"])
+    assert client.get("/api/health").json()["search"] == "ok"
+
+
+@pytest.mark.parametrize(("status", "answers"), [(401, "failing"), (200, "unknown"), (500, "unknown")])
+def test_startup_key_check(monkeypatch, status, answers):
+    import httpx
+
+    from api import provider_status
+
+    provider_status.reset()
+    monkeypatch.setenv("GROQ_API_KEY", "gsk_test")
+    monkeypatch.setenv("MISTRAL_API_KEY", "test")
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    monkeypatch.setattr("httpx.get", lambda url, **k: httpx.Response(status))
+    provider_status.check_key()
+    assert provider_status.current()["answers"] == answers
+    provider_status.reset()
 
 
 def test_repeated_first_question_is_served_from_cache(client, monkeypatch):

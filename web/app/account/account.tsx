@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { del, getJSON, put } from "@/lib/api";
 import { removeAccount, signIn, signOut, useAuth } from "@/lib/auth";
 import { newSession, openSession, read, sessionId } from "@/lib/session";
-import type { SavedConversation, SavedMessage } from "@/lib/types";
+import type { Memory, SavedConversation, SavedMessage } from "@/lib/types";
 
 const day = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" });
 
@@ -22,15 +22,20 @@ export function AccountPage() {
   const auth = useAuth();
   const router = useRouter();
   const [list, setList] = useState<SavedConversation[] | null>(null);
+  const [memory, setMemory] = useState<Memory | null>(null);
   const [problem, setProblem] = useState("");
   const [done, setDone] = useState("");
-  const [asking, setAsking] = useState<string | null>(null); // a conversation id, or "all"
+  const [asking, setAsking] = useState<string | null>(null); // a conversation id, "all", or "memory"
   const [busy, setBusy] = useState(false);
   const uid = auth.status === "in" ? auth.account.uid : null;
 
   const load = useCallback(async () => {
-    const { conversations } = await getJSON<{ conversations: SavedConversation[] }>("/api/conversations");
+    const [{ conversations }, saved] = await Promise.all([
+      getJSON<{ conversations: SavedConversation[] }>("/api/conversations"),
+      getJSON<Memory>("/api/memory"),
+    ]);
     setList(conversations);
+    setMemory(saved);
   }, []);
   /** One action at a time, with what to say if it fails. */
   const run = async (failed: string, action: () => Promise<void>) => {
@@ -48,8 +53,15 @@ export function AccountPage() {
 
   useEffect(() => {
     setList(null);
-    if (uid) load().catch(() => setProblem("Your conversations could not be loaded. Reload the page to try again."));
+    setMemory(null);
+    if (uid) load().catch(() => setProblem("Your account could not be loaded. Reload the page to try again."));
   }, [uid, load]);
+
+  // the link under an answer points here, and the section only exists once the list has loaded
+  const loaded = !!memory;
+  useEffect(() => {
+    if (loaded && location.hash === "#memory") document.getElementById("memory")?.scrollIntoView();
+  }, [loaded]);
 
   const enter = async () => {
     setBusy(true);
@@ -86,6 +98,18 @@ export function AccountPage() {
       if (sessionId() === id) newSession();
       setAsking(null);
       setList((l) => l?.filter((c) => c.id !== id) ?? null);
+      setMemory(await getJSON<Memory>("/api/memory")); // details from that conversation went with it
+    });
+  const switchMemory = (on: boolean) =>
+    run("Memory could not be changed. Try again.", async () => {
+      await put("/api/memory", { on });
+      setMemory((m) => m && { ...m, on });
+    });
+  const forget = (id?: number) =>
+    run("That could not be deleted. Try again.", async () => {
+      await del(id === undefined ? "/api/memory" : `/api/memory/${id}`);
+      setAsking(null);
+      setMemory((m) => m && { ...m, facts: id === undefined ? [] : m.facts.filter((f) => f.id !== id) });
     });
   const removeAll = () =>
     run("Your data could not be deleted. Try again.", async () => {
@@ -138,7 +162,7 @@ export function AccountPage() {
               </span>
               {asking === c.id && (
                 <p className="confirm" role="alert">
-                  Delete this conversation and its documents?
+                  Delete this conversation, its documents and anything remembered from it?
                   <button type="button" className="second" disabled={busy} onClick={() => remove(c.id)}>Delete it</button>
                   <button type="button" className="plain" onClick={() => setAsking(null)}>Keep it</button>
                 </p>
@@ -147,8 +171,48 @@ export function AccountPage() {
           ))}
         </ul>
       )}
+      <h2 id="memory">What LexRAG remembers about you</h2>
+      {!memory ? !problem && <p className="waiting" role="status">Loading</p> : (
+        <>
+          <p>
+            {memory.on
+              ? "Memory is on. When you mention something about your own situation, such as being a tenant or the stage of a case, it is saved here and considered when you next ask about yourself."
+              : "Memory is off. Turn it on to have LexRAG save details you mention about your own situation, such as being a tenant or the stage of a case, and consider them when you next ask about yourself."}
+          </p>
+          {memory.facts.length > 0 && (
+            <ul className="files saved">
+              {memory.facts.map((f) => (
+                <li key={f.id}>
+                  <span className="fact">{f.fact}</span>
+                  <span>
+                    {day.format(new Date(f.updated_at))}
+                    <button type="button" className="plain" disabled={busy} aria-label={`Delete: ${f.fact}`} onClick={() => forget(f.id)}>Delete</button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {memory.on && !memory.facts.length && <p>Nothing saved yet.</p>}
+          {!memory.on && memory.facts.length > 0 && <p>These are kept but not used. Delete them if you no longer want them stored.</p>}
+          <p className="aside">
+            Saved details are sent to the AI services that write the answers. LexRAG is set to leave out names, contact details and ID numbers, but check the list: it can make mistakes.
+          </p>
+          {asking === "memory" ? (
+            <p className="confirm" role="alert">
+              Delete all saved details?
+              <button type="button" className="second" disabled={busy} onClick={() => forget()}>Delete them</button>
+              <button type="button" className="plain" onClick={() => setAsking(null)}>Keep them</button>
+            </p>
+          ) : (
+            <p className="row">
+              <button type="button" className="second" disabled={busy} onClick={() => switchMemory(!memory.on)}>{memory.on ? "Turn off memory" : "Turn on memory"}</button>
+              {memory.facts.length > 0 && <button type="button" className="plain" disabled={busy} onClick={() => setAsking("memory")}>Delete all details</button>}
+            </p>
+          )}
+        </>
+      )}
       <h2>Delete your data</h2>
-      <p>This removes your account, every saved conversation and any documents still stored. It can’t be undone.</p>
+      <p>This removes your account, every saved conversation, everything remembered about you and any documents still stored. It can’t be undone.</p>
       {asking === "all" ? (
         <p className="confirm" role="alert">
           Delete everything for good?

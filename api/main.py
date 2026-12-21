@@ -14,6 +14,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
+from api import provider_status
 from api.routes import account, acts, chat, documents, evals, feedback, meta, uploads
 from lexrag.logger.custom_logger import GLOBAL_LOGGER as log
 
@@ -47,7 +48,9 @@ async def lifespan(app: FastAPI):
 
         init_db()                                   # idempotent: schema + migrations
     cleanup = asyncio.create_task(_cleanup_hourly())
+    key_check = asyncio.create_task(asyncio.to_thread(provider_status.check_key))
     yield
+    key_check.cancel()
     cleanup.cancel()
     with suppress(asyncio.CancelledError):
         await cleanup

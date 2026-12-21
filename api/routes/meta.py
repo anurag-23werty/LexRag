@@ -4,6 +4,7 @@ import os
 
 from fastapi import APIRouter
 
+from api import provider_status
 from api.auth import firebase_config
 from api.deps import get_settings
 from lexrag.db import repo
@@ -19,7 +20,9 @@ def health():
         db = ping()
     except Exception:  # noqa: BLE001
         db = False
-    return {"status": "ok" if db else "degraded", "db": db,
+    model, search = provider_status.current(), provider_status.search()
+    ok = db and model["answers"] != "failing" and search != "keyword-only"
+    return {"status": "ok" if ok else "degraded", "db": db, **model, "search": search,
             "version": os.getenv("RENDER_GIT_COMMIT", os.getenv("GIT_SHA", "dev"))[:7]}
 
 

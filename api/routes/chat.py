@@ -3,6 +3,7 @@
     event: stage   {"node": "plan", "route": "law", "acts": ["bns"], ...}   one per graph node as it finishes
     event: answer  {"message_id", "answer": GroundedAnswer, "sources": [...], "trace", "timings", "pipeline"}
     event: error   {"detail"}
+    event: memory  {"saved": [fact], "forgotten": n}   after the answer, when long-term memory changed
 
 Repeated first-turn questions over the law corpus are answered from a cache (no retrieval, no LLM call): demo
 visitors mostly ask the same sample questions. Only clean results are cached, keyed by pipeline + app version,
@@ -18,17 +19,22 @@ import os
 import re
 import time
 import uuid
+from functools import lru_cache
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from api import provider_status
 from api.auth import User, open_session
 from api.deps import check_session_id, client_ip, get_service, get_settings, limiter
+from lexrag import memory
 from lexrag.db import repo
 from lexrag.generation.citation_check import label_for_ref
 from lexrag.logger.custom_logger import GLOBAL_LOGGER as log
+from lexrag.query.engine import load_query_llm
+from lexrag.query.llm_call import CallStats, error_kind
 from lexrag.retrieval.types import Filters
 from lexrag.utils import llm_cache
 
@@ -118,8 +124,10 @@ def chat(req: ChatRequest, request: Request, user: User):
     filters = Filters(session_id=session_id) if req.scope == "uploads" else None
     trace_id = uuid.uuid4().hex
 
+    facts = _recall(user, req.message, pipeline)
+
     # first turn on the law corpus only: follow-ups depend on the conversation, uploads are private per session
-    cache_key = answer_cache_key(pipeline, req.message) if req.scope == "law" and not chat_history else None
+    cache_key = answer_cache_key(pipeline, req.message) if req.scope == "law" and not chat_history and not facts else None
 
     def events():
         t0 = time.perf_counter()
@@ -136,14 +144,19 @@ def chat(req: ChatRequest, request: Request, user: User):
                 return
             service = get_service(pipeline)
             result = None
-            for kind, payload in service.stream(req.message, chat_history or None, filters):
+            for kind, payload in service.stream(req.message, chat_history or None, filters,
+                                                 **({"facts": facts} if facts else {})):
                 if kind == "stage":
                     if (data := stage_payload(*payload)) is not None:
                         yield sse("stage", data)
                 else:
                     result = payload
+            provider_status.answered()
             latency = int((time.perf_counter() - t0) * 1000)
             answer = result.answer.model_dump()
+            if result.trace.get("memory") or result.trace.pop("personal", False):
+                # the reworded queries may repeat a saved detail, which must be gone once its owner deletes it
+                result.trace = {k: v for k, v in result.trace.items() if k not in ("queries", "sub_questions", "rewrites")}
             message_id = repo.add_message(session_id, "assistant", result.answer.answer, answer=answer,
                                           pipeline=pipeline, trace_id=trace_id, trace=result.trace,
                                           latency_ms=latency)
@@ -155,13 +168,57 @@ def chat(req: ChatRequest, request: Request, user: User):
                                  "trace": result.trace, "pipeline": pipeline, "latency_ms": latency,
                                  "timings": {k: round(v, 3) for k, v in result.timings.items()}})
         except Exception as e:  # noqa: BLE001 — report to the client instead of a broken stream
-            log.error("chat failed", trace_id=trace_id, error=str(e)[:500])
-            busy = "rate" in str(e).lower() or "429" in str(e)
-            yield sse("error", {"detail": "The model provider is rate-limiting us; try again in a minute."
-                                if busy else "Something went wrong answering this question.", "trace_id": trace_id})
+            yield sse("error", {"detail": provider_status.failed(e, trace_id=trace_id), "trace_id": trace_id})
 
-    return StreamingResponse(events(), media_type="text/event-stream",
+    def with_memory():
+        failed = False
+        for event in events():
+            failed = event.startswith("event: error")
+            yield event
+        if user and not failed:                                   # after the answer, so nobody waits for it
+            changes = _learn(user, session_id, req.message, chat_history, pipeline, trace_id)
+            if changes["saved"] or changes["forgotten"]:
+                yield sse("memory", changes)
+
+    return StreamingResponse(with_memory(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@lru_cache(maxsize=1)
+def memory_llm():
+    return load_query_llm(max_retries=1)                          # missing one update beats holding the request open
+
+
+def _recall(user: str | None, message: str, pipeline: str) -> list[str]:
+    try:
+        if user is None or not memory.is_personal(message) or not memory.is_on(user):
+            return []
+        return memory.recall(user, message, get_service(pipeline).retriever.embedder)
+    except Exception as e:  # noqa: BLE001 — a memory problem must never fail a question
+        log.error("memory recall failed", error=type(e).__name__)
+        return []
+
+
+def _learn(user: str, session_id: str, message: str, history: list, pipeline: str, trace_id: str) -> dict:
+    """Never raises. Logs say what kind of problem it was, not what the person wrote."""
+    stats = CallStats()
+    done = {"saved": [], "forgotten": 0}
+    try:
+        if memory.is_personal(message) and memory.is_on(user):
+            llm = memory_llm()
+            earlier = [m.content for m in history if m.type == "human"]
+            done = memory.learn(user, session_id, message, earlier, llm, get_service(pipeline).retriever.embedder,
+                                stats)
+            if stats.errors:
+                log.warning("memory update failed", trace_id=trace_id, problem=error_kind(stats.errors[-1]))
+            if stats.calls:
+                repo.log_llm_calls(trace_id, [{
+                    "stage": "memory", "model": getattr(llm, "model_name", None),
+                    "input_tokens": stats.input_tokens, "output_tokens": stats.output_tokens,
+                    "latency_ms": int(stats.seconds * 1000), "ok": not stats.errors}])
+    except Exception as e:  # noqa: BLE001
+        log.error("memory update failed", trace_id=trace_id, error=type(e).__name__)
+    return done
 
 
 def _cache_get(key: str) -> dict | None:

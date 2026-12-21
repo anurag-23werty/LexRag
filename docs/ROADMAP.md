@@ -2,6 +2,16 @@
 
 What's left, in priority order. Each item says why it matters, the plan, and what counts as done.
 
+## Fix first
+- **Embeddings.** Since 21 December 2026 Mistral refuses requests without a paid plan (HTTP 402), so new questions are
+  matched by keywords only. Move to an embedding service that stays free or cheap, re-embed the 15,002 passages, and
+  compare retrieval scores before switching. **Done when** `/api/health` shows `"search": "ok"` and recall is no worse.
+- **First Schedule of the BNSS.** It lists which offences are bailable and cognizable, and it is not indexed, so the app
+  can explain bail rules but cannot say whether a given offence is bailable. **Done when** "Is theft bailable?" is
+  answered with a quote from the schedule.
+- **Sections asked for by number.** "What is the punishment under section 303 of the BNS?" can miss section 303 itself.
+  Look the section up directly when a question names it.
+
 ## 1. Finish the end-to-end eval of the advanced pipelines
 - **Why:** retrieval shows decomposition and corrective RAG help, but whether they improve the *final answer* is
   unmeasured. The live setup (`production` with Cohere) has retrieval scores but no end-to-end score yet.

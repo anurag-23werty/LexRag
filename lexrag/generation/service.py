@@ -84,13 +84,13 @@ class RAGService:
         return result
 
     def stream(self, question: str, chat_history: list[BaseMessage] | None = None,
-               filters: Filters | None = None):
+               filters: Filters | None = None, facts: list[str] | None = None):
         """Yields ("stage", (node, update)) as each graph node finishes, then ("result", RAGResult)."""
-        self.engine.stats = CallStats()
+        self.engine.stats = CallStats(private=bool(facts))
         t = time.perf_counter()
         s: dict = {}
         for chunk in self.graph.stream({"question": question, "chat_history": chat_history or [],
-                                        "filters": filters}, stream_mode="updates"):
+                                        "filters": filters, "facts": facts or []}, stream_mode="updates"):
             for node, update in chunk.items():
                 s.update(update or {})
                 yield "stage", (node, update or {})

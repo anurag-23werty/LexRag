@@ -19,7 +19,9 @@ for now; Supabase Storage is supported for durable uploads ([roadmap](ROADMAP.md
    Some networks block outbound port 5432; use another network if the connection times out.
 2. **Render:** New → Blueprint → this repo (`render.yaml`, branch `main`). Enter `GROQ_API_KEY`,
    `MISTRAL_API_KEY`, `COHERE_API_KEY` and `DATABASE_URL` (the Neon string). Without a Cohere key the app reranks
-   on the server, which is far slower on the free plan. Check `/api/health` returns `"db": true`.
+   on the server, which is far slower on the free plan. Check `/api/health` returns `"status": "ok"`.
+   `"problem": "key"` means the model provider rejected its API key; `"credit"`, that the account needs credit;
+   `"search": "keyword-only"`, that Mistral refused to embed questions (the log says why).
 3. **Optional, durable uploads:** create a Supabase project, run
    `STORAGE_BACKEND=supabase uv run python -m lexrag.storage.supabase_store` to create the private buckets, then
    set `STORAGE_BACKEND=supabase`, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` on Render.

@@ -27,7 +27,7 @@ export interface AnswerEvent {
   message_id: number;
   answer: Answer;
   sources: Source[];
-  trace: { route?: string; cached?: boolean; degraded?: string };
+  trace: { route?: string; cached?: boolean; degraded?: string; memory?: number };
   pipeline: string;
   latency_ms: number;
 }
@@ -90,6 +90,17 @@ export interface SavedMessage {
   trace_id: string;
   trace: AnswerEvent["trace"] | null;
   latency_ms: number | null;
+}
+
+/** Long-term memory, as shown on the account page. */
+export interface Memory {
+  on: boolean;
+  facts: { id: number; fact: string; updated_at: string }[];
+}
+/** What one question changed in it. */
+export interface MemoryChange {
+  saved: string[];
+  forgotten: number;
 }
 
 export type Metrics = Record<string, number | null | undefined>;

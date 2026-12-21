@@ -10,6 +10,11 @@ from lexrag.db.session import get_engine
 from lexrag.logger.custom_logger import GLOBAL_LOGGER as log
 
 
+# How the last real request to the embedding service went: None = none sent yet, "" = fine, else the problem.
+# Cached texts send no request, so they can't make a broken service look healthy. Read by /api/health.
+last_problem: str | None = None
+
+
 def _key(model: str, s: str) -> str:
     return hashlib.sha256(f"{model}\x1f{s}".encode()).hexdigest()
 
@@ -54,13 +59,26 @@ class CachedEmbedder:
             )
 
     def _embed_batch(self, texts: list[str], retries: int = 5) -> list[list[float]]:
+        global last_problem
+        try:
+            vectors = self._request(texts, retries)
+        except Exception as e:
+            last_problem = str(e)
+            raise
+        last_problem = ""
+        return vectors
+
+    def _request(self, texts: list[str], retries: int) -> list[list[float]]:
         for attempt in range(retries):
             try:
                 return self.embeddings.embed_documents(texts)
             except Exception as e:  # provider rate limits / transient errors (permanent ones re-raised)
                 status = getattr(getattr(e, "response", None), "status_code", None)
                 if status in (400, 401, 402, 403, 404):    # bad key / unpaid / bad request: retrying can't help
-                    raise RuntimeError(f"embedding failed (HTTP {status}, not retried)") from e
+                    hint = {401: ": Mistral rejected the key, replace MISTRAL_API_KEY",
+                            403: ": Mistral rejected the key, replace MISTRAL_API_KEY",
+                            402: ": the Mistral account needs a paid plan"}.get(status, "")
+                    raise RuntimeError(f"embedding failed (HTTP {status}, not retried){hint}") from e
                 wait = 2 ** attempt * 3
                 log.warning("embed retry", attempt=attempt + 1, wait_s=wait, error=str(e)[:200])
                 time.sleep(wait)
@@ -81,6 +99,10 @@ class CachedEmbedder:
             if (i // self.batch_size) % 10 == 0:
                 log.info("embed progress", done=min(i + self.batch_size, len(missing)), of=len(missing))
         return [cache[k] for k in keys]
+
+    def embed_uncached(self, texts: list[str]) -> list[list[float]]:
+        """For personal text: the cache has no owner, so nothing in it could be deleted with an account."""
+        return self._embed_batch(texts, retries=1)
 
     def embed_query(self, query: str) -> list[float]:
         return self.embed([query])[0]

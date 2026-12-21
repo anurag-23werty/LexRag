@@ -126,6 +126,22 @@ You can also upload your own PDF, TXT or MD files and ask about them. Only you c
 deleted after 24 hours. Signing in with Google is optional: it keeps your conversations, and one button deletes them all.
 The server stores only an account id, never your name or email.
 
+### Memory
+
+Signed-in visitors can turn on memory. LexRAG then saves short details they mention about their own situation ("Is a
+tenant", "Charged under section 303 of the BNS") and uses them in later conversations, so "Can I get bail?" searches for
+the right offence.
+
+- **Off by default, and always visible.** The account page lists every saved detail with a delete button, and each answer
+  says when a detail was used or saved.
+- **Never a source.** Details only shape the search and the wording. Every quote is still checked against the law.
+- **Used only when it matters.** The model must first name the details that change which rule applies. If it names none,
+  the question goes on exactly as typed. General questions never touch memory, so the test results above still hold.
+- **Deletable.** Details go with the conversation they came from or with the account, and are kept out of the shared caches.
+
+`uv run python -m evals.memory` checks both sides on the real model: 14 messages for what gets saved, 8 questions for
+what gets used.
+
 ## What's next
 
 1. Test full answers with the Cohere reranker and the Thorough method.
@@ -178,15 +194,16 @@ docker compose --profile app up --build
 
 | Route | What it does |
 |---|---|
-| `POST /api/chat` | SSE: a `stage` event per pipeline step (route, retrieved provisions, CRAG grades), then the verified `answer` |
+| `POST /api/chat` | SSE: a `stage` event per pipeline step (route, retrieved provisions, CRAG grades), then the verified `answer`, then `memory` if a saved detail changed |
 | `GET /api/conversations` · `GET/PUT/DELETE /api/conversations/{id}` | Saved conversations of the signed-in account: list, open, keep, delete |
-| `DELETE /api/me` | Delete the account with all its conversations and documents |
+| `GET/PUT/DELETE /api/memory` · `DELETE /api/memory/{id}` | What LexRAG remembers: list, turn on or off, delete all, delete one |
+| `DELETE /api/me` | Delete the account with its conversations, saved details and documents |
 | `POST /api/upload` · `GET /api/uploads` | Upload PDF/TXT/MD (20 MB, 200 pages, 5 per session); indexed in the background, private to the session, deleted after 24 h |
 | `GET /api/chunks/{id}` · `GET /api/documents/{id}/source` | Cited passage · original document |
 | `POST /api/feedback` | Helpful / not helpful, with an optional reason |
 | `GET /api/acts` · `/api/acts/{act}` · `/api/acts/{act}/{slug}` | The acts: contents, and one full section with its neighbours |
 | `GET /api/eval/ladder` · `/api/eval/runs/{id}` · `/api/eval/calibration` | Test results page data |
-| `GET /api/health` · `/api/stats` · `/api/config` | Health · usage (queries, share marked helpful, p50/p95 latency) · pipelines |
+| `GET /api/health` · `/api/stats` · `/api/config` | Health, including whether answers and search are working · usage (queries, share marked helpful, p50/p95 latency) · pipelines |
 
 Rate limits: 30 messages per 10 minutes per session, and 60 per client IP.
 

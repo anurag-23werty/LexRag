@@ -161,7 +161,7 @@ def _add(acc: dict[str, float], new: dict[str, float]) -> None:
         acc[k] = acc.get(k, 0.0) + v
 
 
-def load_query_llm(model: str | None = None):
+def load_query_llm(model: str | None = None, max_retries: int | None = None):
     """Small structured calls (plan, variants, HyDE, CRAG grading). Defaults to a model with its own free-tier
     quota so transforms don't eat the generator's daily requests."""
     from lexrag.utils.config_loader import load_config
@@ -171,5 +171,5 @@ def load_query_llm(model: str | None = None):
     llm = ModelLoader().load_llm(qcfg.get("provider"), model or qcfg.get("model_name"), temperature=0,
                                  max_tokens=qcfg.get("max_output_tokens", 1024),
                                  reasoning_effort=qcfg.get("reasoning_effort", "low"),
-                                 max_retries=qcfg.get("max_retries", 6))
+                                 max_retries=qcfg.get("max_retries", 6) if max_retries is None else max_retries)
     return llm

@@ -44,6 +44,14 @@ class GenerationStats:
         self.input_tokens += usage.get("input_tokens", 0)
         self.output_tokens += usage.get("output_tokens", 0)
 
+    def add(self, other: GenerationStats) -> None:
+        self.llm_calls += other.llm_calls
+        self.input_tokens += other.input_tokens
+        self.output_tokens += other.output_tokens
+        self.seconds += other.seconds
+        self.errors += other.errors
+        self.model = other.model or self.model
+
 
 def fit_budget(chunks: list[RetrievedChunk], max_chars: int) -> list[RetrievedChunk]:
     """Keep top-ranked chunks until the character budget is spent (always at least one, truncated if needed).

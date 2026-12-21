@@ -70,6 +70,8 @@ def _cohere_scores(query: str, texts: list[str], model: str, patient: bool = Fal
         if r.status_code != 429 or not patient:
             break
         time.sleep(10)
+    if r.status_code in (401, 403):
+        raise RuntimeError(f"Cohere rejected the key (HTTP {r.status_code}): replace COHERE_API_KEY")
     r.raise_for_status()
     scores = {x["index"]: float(x["relevance_score"]) for x in r.json()["results"]}
     if cache_key:

@@ -3,11 +3,12 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type Keyboard
 import { AnswerView } from "@/components/Answer";
 import { Provision } from "@/components/Provision";
 import { Statute } from "@/components/Statute";
+import Link from "next/link";
 import { ACTS, splitRef } from "@/lib/acts";
 import { chat, del, getJSON } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { newSession, read, sessionId, write } from "@/lib/session";
-import type { ActId, AnswerEvent, Citation, StageEvent } from "@/lib/types";
+import type { ActId, AnswerEvent, Citation, MemoryChange, StageEvent } from "@/lib/types";
 
 type Scope = "law" | "uploads";
 interface Turn {
@@ -17,6 +18,7 @@ interface Turn {
   stages: StageEvent[];
   data?: AnswerEvent;
   error?: string;
+  memory?: MemoryChange;
 }
 type Page = { quotes: string[] } & ({ act: ActId; slug: string } | { title: string; body: string });
 
@@ -69,6 +71,19 @@ function Progress({ turn }: { turn: Turn }) {
       {lines.length ? lines.map((l, i) => <p key={i}>{l}</p>) : <p>Sending your question</p>}
       {slow && <p className="aside">Still working. The first question after a quiet spell can take up to a minute while the server starts.</p>}
     </div>
+  );
+}
+
+/** Says when saved details were considered or changed, so memory never works unseen. */
+function Remembered({ used, change }: { used: boolean; change?: MemoryChange }) {
+  if (!used && !change) return null;
+  return (
+    <p className="aside remembered" role="status">
+      {used && "This answer took your saved details into account. "}
+      {!!change?.saved.length && `Remembered: ${change.saved.join("; ")}. `}
+      {!!change?.forgotten && `Forgot ${change.forgotten} saved ${change.forgotten === 1 ? "detail" : "details"}. `}
+      <Link href="/account/#memory">See or delete them</Link>
+    </p>
   );
 }
 
@@ -174,6 +189,7 @@ export default function Ask() {
             const first = data.answer.citations[0];
             if (first) setPage(pageFor(data, first));
           },
+          onMemory: (memory) => update((t) => ({ ...t, memory })),
         },
       );
     } catch (e) {
@@ -239,7 +255,10 @@ export default function Ask() {
           <article key={t.id} className="turn-qa" ref={i === count - 1 ? last : undefined}>
             <h2>{t.question}</h2>
             {t.data ? (
-              <AnswerView data={t.data} open={open} />
+              <>
+                <AnswerView data={t.data} open={open} />
+                <Remembered used={!!t.data.trace.memory} change={t.memory} />
+              </>
             ) : t.error ? (
               <div className="notice" role="alert">
                 <p>{t.error}</p>

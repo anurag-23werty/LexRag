@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Response
+from pydantic import BaseModel
 
 from api.auth import NOT_YOURS, SignedIn, User, check_access, open_session
+from lexrag import memory
 from lexrag.db import repo
 from lexrag.ingestion.uploads import delete_sessions_uploads
 from lexrag.storage import get_store
@@ -36,6 +38,35 @@ def delete(session_id: str, user: User):
     check_access(session_id, user)
     delete_sessions_uploads(get_store(), [session_id])
     repo.delete_session(session_id)
+    return Response(status_code=204)
+
+
+class MemorySwitch(BaseModel):
+    on: bool
+
+
+@router.get("/memory")
+def get_memory(user: SignedIn):
+    return {"on": memory.is_on(user), "facts": memory.facts(user)}
+
+
+@router.put("/memory", status_code=204)
+def switch_memory(body: MemorySwitch, user: SignedIn):
+    """Turning it off stops LexRAG using or adding facts; the saved ones stay listed until they are deleted."""
+    memory.turn(user, body.on)
+    return Response(status_code=204)
+
+
+@router.delete("/memory", status_code=204)
+def forget_all(user: SignedIn):
+    memory.forget(user)
+    return Response(status_code=204)
+
+
+@router.delete("/memory/{fact_id}", status_code=204)
+def forget_one(fact_id: int, user: SignedIn):
+    if not memory.forget(user, fact_id):
+        raise HTTPException(404, "That detail was already deleted.")
     return Response(status_code=204)
 
 
