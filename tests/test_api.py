@@ -118,7 +118,8 @@ def test_startup_key_check(monkeypatch, status, answers):
     from api import provider_status
 
     provider_status.reset()
-    monkeypatch.setenv("GROQ_API_KEY", "gsk_test")
+    for key in ("GROQ_API_KEY", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"):     # CI has no keys
+        monkeypatch.setenv(key, "test")
     monkeypatch.setenv("LLM_PROVIDER", "groq")
     monkeypatch.setattr("httpx.get", lambda url, **k: httpx.Response(status))
     provider_status.check_key()
