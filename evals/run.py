@@ -21,8 +21,9 @@ from evals import cache
 from evals.judges.judge import JUDGE_VERSION, Judge, scores_from_verdict
 from evals.metrics.generation import citation_metrics, refusal_metrics
 from evals.metrics.retrieval import retrieval_metrics
-from evals.testset import TestItem, fetch_db
+from evals.testset import HELDOUT_VERSION, TestItem, check_heldout_lock, fetch_db
 from lexrag.db.session import get_engine
+from lexrag.generation import nli
 from lexrag.prompts.prompt_library import PROMPT_REGISTRY
 from lexrag.retrieval.pipeline import list_pipelines, load_config_dict, load_pipeline
 from lexrag.utils.config_loader import load_config
@@ -158,6 +159,9 @@ class Runner:
             metrics.update(refusal_metrics(answer["answerable"], answerable))
             if answerable and answer["answerable"]:
                 metrics.update(citation_metrics(answer, gold))
+            if answer["answerable"] and answer.get("citations"):
+                # no LLM: an NLI model reads each cited sentence against its sections (lexrag/generation/nli.py)
+                metrics.update(nli.metrics(answer["answer"], [c["content"] for c in cached["context"]]))
             if self.judge and answer["answerable"]:
                 verdict = self.judge.judge(item.question, item.reference_answer,
                                            [c["content"] for c in cached["context"]], answer["answer"],
@@ -206,6 +210,21 @@ class Runner:
                  "a": json.dumps(row["answer"]), "m": json.dumps(row["metrics"]), "lat": int(row["latency"] * 1000)})
 
 
+def guard_heldout(names: list[str], mode: str, final: bool) -> None:
+    """The held-out questions are scored once per pipeline and mode, from a locked file, and only on purpose.
+    A run stopped by --max-new is unfinished and may be continued."""
+    check_heldout_lock()
+    if not final:
+        raise SystemExit(f"{HELDOUT_VERSION} is the held-out set: add --final to score it (once per pipeline).")
+    with get_engine().connect() as conn:
+        done = {r.pipeline for r in conn.execute(text("""
+            SELECT pipeline FROM eval_runs WHERE testset_version = :v AND mode = :m AND finished_at IS NOT NULL"""),
+            {"v": HELDOUT_VERSION, "m": mode})}
+    if again := sorted(set(names) & done):
+        raise SystemExit(f"already scored on the held-out set ({mode}): {', '.join(again)}. "
+                         "Report that result; scoring again until it looks better would make the set tuned, not held out.")
+
+
 def main() -> None:
     eval_cfg = load_config().get("eval", {})
     ap = argparse.ArgumentParser()
@@ -216,6 +235,8 @@ def main() -> None:
     ap.add_argument("--judge-model", default=eval_cfg.get("judge_model", "qwen/qwen3.8-27b"))
     ap.add_argument("--no-judge", action="store_true")
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--final", action="store_true",
+                    help=f"required for the held-out set ({HELDOUT_VERSION}): you mean to report this result")
     ap.add_argument("--max-new", type=int, default=0,
                     help="stop (exit code 75) after this many uncached answers; for daily free-tier batches")
     args = ap.parse_args()
@@ -233,6 +254,8 @@ def main() -> None:
     if not items:
         raise SystemExit("no test items — run: uv run python -m evals.testset load")
 
+    if args.version == HELDOUT_VERSION:
+        guard_heldout(names, args.mode, args.final)
     runner = Runner(args.mode, split, args.version, None if args.no_judge else args.judge_model,
                     args.max_new)
     print(f"{args.mode} eval · {len(items)} questions · split={args.split} · {len(names)} pipelines")

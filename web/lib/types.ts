@@ -15,6 +15,7 @@ export interface Answer {
   grounded: boolean;
   dropped_citations: number;
   uncited?: string[]; // absent in answers saved before December 2026
+  unsupported?: string[]; // cited sentences the NLI check didn't find in their sections; only when the server runs it
 }
 export interface Source {
   n: number;

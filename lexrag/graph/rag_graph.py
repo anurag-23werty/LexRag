@@ -18,6 +18,7 @@ from langchain_core.output_parsers import StrOutputParser
 from langgraph.graph import END, START, StateGraph
 
 from lexrag.generation.answer import GenerationStats, fit_budget, generate_grounded, generate_legacy
+from lexrag.generation.nli import live as nli_live
 from lexrag.graph import crag
 from lexrag.memory import as_context
 from lexrag.model.models import NOT_COVERED, GroundedAnswer
@@ -128,11 +129,11 @@ def build_graph(svc):
             answer, stats = generate_legacy(svc.llm, state["question"], ctx, state.get("chat_history"))
         else:
             answer, stats = generate_grounded(svc.llm, state["question"] + as_context(facts), ctx, state.get("chat_history"),
-                                              svc.gen_cfg.structured_method)
+                                              svc.gen_cfg.structured_method, nli=svc.serving and nli_live())
         update = {}
         if facts and not answer.answerable:                # saved details must never cost someone an answer
             answer, again = generate_grounded(svc.llm, state["question"], ctx, state.get("chat_history"),
-                                              svc.gen_cfg.structured_method)
+                                              svc.gen_cfg.structured_method, nli=svc.serving and nli_live())
             stats.add(again)
             update = {"trace": {k: v for k, v in state["trace"].items() if k != "memory"} | {"personal": True}}
         return {"answer": answer, "stats": stats, "context": ctx, "timings": _time(state, "generate", t), **update}

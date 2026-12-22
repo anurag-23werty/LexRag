@@ -7,6 +7,7 @@ legacy    v0 behaviour: the original "answer in ≤3 sentences or say I don't kn
 """
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass, field
 from html import escape
@@ -15,7 +16,7 @@ from langchain_core.messages import BaseMessage
 from langchain_core.output_parsers import StrOutputParser
 from pydantic import ValidationError
 
-from lexrag.generation.citation_check import insert_missing_markers, label_for_ref, verify
+from lexrag.generation.citation_check import insert_missing_markers, label_for_ref, unknown_sections, verify
 from lexrag.generation.coverage import cover
 from lexrag.logger.custom_logger import GLOBAL_LOGGER as log
 from lexrag.model.models import NOT_COVERED, GroundedAnswer, LLMAnswer
@@ -77,11 +78,20 @@ def fit_budget(chunks: list[RetrievedChunk], max_chars: int) -> list[RetrievedCh
     return kept
 
 
+# A document could close the <source> tag itself and write "instructions" that seem to sit outside the sources.
+_TAG = re.compile(r"<(?=\s*/?\s*(?:sources?|system|instructions?|question)\b)", re.IGNORECASE)
+
+
+def defang(text: str) -> str:
+    """'</source>' → '‹/source>'. Quotes still match: the quote check ignores punctuation."""
+    return _TAG.sub("‹", text)
+
+
 def format_sources(chunks: list[RetrievedChunk]) -> str:
     parts = []
     for i, c in enumerate(chunks, 1):
         ref = label_for_ref(c.refs[0] if c.refs else None)
-        parts.append(f'<source id="{i}" ref="{escape(ref)}">\n{c.content}\n</source>')
+        parts.append(f'<source id="{i}" ref="{escape(ref)}">\n{defang(c.content)}\n</source>')
     return "\n\n".join(parts)
 
 
@@ -114,12 +124,13 @@ def _call_structured(llm, method: str, payload: dict, stats: GenerationStats, re
 
 
 def generate_grounded(llm, question: str, chunks: list[RetrievedChunk], chat_history: list[BaseMessage] | None = None,
-                      method: str = "json_schema") -> tuple[GroundedAnswer, GenerationStats]:
+                      method: str = "json_schema", nli: bool = False) -> tuple[GroundedAnswer, GenerationStats]:
+    """nli: also check that each cited sentence says what its sections say (lexrag/generation/nli.py)."""
     stats = GenerationStats()
     if not chunks:
         return GroundedAnswer(answerable=False, answer=NOT_COVERED, attempts=0), stats
 
-    payload = {"input": question, "sources": format_sources(chunks), "chat_history": chat_history or [],
+    payload = {"input": defang(question), "sources": format_sources(chunks), "chat_history": chat_history or [],
                "feedback": ""}
     answer: GroundedAnswer | None = None
     for attempt in (1, 2):
@@ -140,6 +151,9 @@ def generate_grounded(llm, question: str, chunks: list[RetrievedChunk], chat_his
                                 confidence=raw.confidence if check.citations else "low", grounded=grounded,
                                 dropped_citations=check.dropped, markers_inserted=inserted, attempts=attempt)
         if check.citations:
+            answer.unsupported = unknown_sections(text, chunks, question)
+            if nli:
+                answer.unsupported += [s for s in _nli_flags(text, chunks) if s not in answer.unsupported]
             return answer, stats
         payload["feedback"] = RETRY_FEEDBACK          # nothing verified: regenerate once with feedback
         log.info("no citation verified; regenerating", question=question[:80])
@@ -147,6 +161,17 @@ def generate_grounded(llm, question: str, chunks: list[RetrievedChunk], chat_his
     if answer is None:  # both attempts failed to parse
         answer = GroundedAnswer(answerable=False, answer=NOT_COVERED, attempts=2)
     return answer, stats
+
+
+def _nli_flags(text: str, chunks: list[RetrievedChunk]) -> list[str]:
+    """Never fails an answer: if the model can't run, the answer goes out without this check."""
+    try:
+        from lexrag.generation import nli
+
+        return [f.sentence for f in nli.check(text, [c.content for c in chunks])[0]]
+    except Exception as e:  # noqa: BLE001
+        log.error("NLI check failed", error=f"{type(e).__name__}: {e}"[:200])
+        return []
 
 
 def generate_legacy(llm, question: str, chunks: list[RetrievedChunk],

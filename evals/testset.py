@@ -16,6 +16,7 @@ from __future__ import annotations
 import csv
 import json
 import random
+import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -26,6 +27,10 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 TESTSET_DIR = Path(__file__).parent / "testset"
 CATALOG = TESTSET_DIR / "refs_catalog.csv"
 FILES = ["golden.jsonl", "seed.jsonl", "synthetic.jsonl"]
+# Held out: its own test set version, every item in the test split, scored once per pipeline (evals/run.py --final).
+# Kept out of FILES on purpose: the dev split is drawn from FILES, and new items there would reshuffle it.
+HELDOUT, HELDOUT_VERSION = "heldout.jsonl", "holdout1"
+HELDOUT_LOCK = TESTSET_DIR / "heldout.lock"
 QTYPES = ("factual", "multi_hop", "comparison", "unanswerable", "conversational", "figure")
 TRUST = {"human": 0, "seed": 1, "synthetic_reviewed": 2, "synthetic": 3, "production": 1}
 
@@ -95,12 +100,21 @@ def load_catalog() -> set[str]:
         return {row["ref"] for row in csv.DictReader(f)}
 
 
-def load_items(include_unreviewed: bool = True) -> list[TestItem]:
+# Rows of the BNSS First Schedule (bnss/schedule-first-303) are indexed from the table, not parsed as provisions,
+# so they aren't in the catalogue.
+_SCHEDULE_ROW = re.compile(r"^bnss/schedule-first-\d+[a-z]*$")
+
+
+def known_ref(ref: str, catalog: set[str]) -> bool:
+    return ref in catalog or bool(_SCHEDULE_ROW.match(ref))
+
+
+def load_items(include_unreviewed: bool = True, files: list[str] = FILES) -> list[TestItem]:
     """All test items from all files, validated against the refs catalogue."""
     catalog = load_catalog()
     items: list[TestItem] = []
     seen: set[str] = set()
-    for name in FILES:
+    for name in files:
         for row in read_jsonl(TESTSET_DIR / name):
             if row.get("status") == "rejected":
                 continue
@@ -108,7 +122,7 @@ def load_items(include_unreviewed: bool = True) -> list[TestItem]:
             item = TestItem(**row)
             if item.source == "synthetic" and not include_unreviewed:
                 continue
-            unknown = [r for r in item.relevant_refs if r not in catalog]
+            unknown = [r for r in item.relevant_refs if not known_ref(r, catalog)]
             if unknown:
                 raise ValueError(f"{name} {item.qid}: unknown refs {unknown} (see refs_catalog.csv)")
             if item.qid in seen:
@@ -171,6 +185,22 @@ def fetch_db(version: str, split: str | None = None) -> list[tuple[int, TestItem
             for r in rows]
 
 
+# --- held-out set -------------------------------------------------------------------------------------------
+def heldout_hash() -> str:
+    import hashlib
+
+    return hashlib.sha256((TESTSET_DIR / HELDOUT).read_bytes()).hexdigest()
+
+
+def check_heldout_lock() -> None:
+    """The questions may not change once locked: editing them after seeing results would make them tuned, not held out."""
+    if not HELDOUT_LOCK.exists():
+        raise SystemExit(f"{HELDOUT} is not locked yet: uv run python -m evals.testset lock")
+    if HELDOUT_LOCK.read_text(encoding="utf-8").strip() != heldout_hash():
+        raise SystemExit(f"{HELDOUT} changed after it was locked. Held-out questions must not be edited; "
+                         "write a new held-out file instead.")
+
+
 # --- catalogue -------------------------------------------------------------------------------------------
 def build_catalog() -> int:
     from lexrag.generation.citation_check import label_for_ref
@@ -194,6 +224,16 @@ def main() -> None:
     version = sys.argv[2] if len(sys.argv) > 2 else "v1"
     if cmd == "catalog":
         print(f"{build_catalog()} refs → {CATALOG}")
+    elif cmd == "lock":
+        HELDOUT_LOCK.write_text(heldout_hash() + "\n", encoding="utf-8")
+        print(f"locked {HELDOUT} → {HELDOUT_LOCK}")
+    elif cmd == "load-heldout":
+        check_heldout_lock()
+        items = load_items(files=[HELDOUT])
+        for it in items:
+            it.split = "test"
+        print(f"upserted {upsert_db(items, HELDOUT_VERSION)} into testset version {HELDOUT_VERSION}:",
+              dict(Counter(i.qtype for i in items)))
     elif cmd in ("load", "stats"):
         items = assign_splits(load_items())
         print(f"{len(items)} items")

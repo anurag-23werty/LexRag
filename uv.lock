@@ -1417,6 +1417,7 @@ dependencies = [
     { name = "fastapi" },
     { name = "flashrank" },
     { name = "httpx" },
+    { name = "huggingface-hub" },
     { name = "ladybug" },
     { name = "langchain-community" },
     { name = "langchain-core" },
@@ -1424,6 +1425,7 @@ dependencies = [
     { name = "langchain-openai" },
     { name = "langchain-text-splitters" },
     { name = "langgraph" },
+    { name = "onnxruntime" },
     { name = "pgvector" },
     { name = "psycopg", extra = ["binary"] },
     { name = "pydantic" },
@@ -1437,6 +1439,7 @@ dependencies = [
     { name = "sqlalchemy" },
     { name = "structlog" },
     { name = "supabase" },
+    { name = "tokenizers" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -1454,6 +1457,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
     { name = "flashrank", specifier = ">=0.2.10" },
     { name = "httpx", specifier = ">=0.27" },
+    { name = "huggingface-hub", specifier = ">=0.25" },
     { name = "ladybug", specifier = ">=0.24.0,<0.25" },
     { name = "langchain-community", specifier = ">=0.4" },
     { name = "langchain-core", specifier = ">=1.0" },
@@ -1461,6 +1465,7 @@ requires-dist = [
     { name = "langchain-openai", specifier = ">=1.0" },
     { name = "langchain-text-splitters", specifier = ">=1.1.2" },
     { name = "langgraph", specifier = ">=1.0" },
+    { name = "onnxruntime", specifier = ">=1.20" },
     { name = "pgvector", specifier = ">=0.3" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
     { name = "pydantic", specifier = ">=2.9" },
@@ -1474,6 +1479,7 @@ requires-dist = [
     { name = "sqlalchemy", specifier = ">=2.0" },
     { name = "structlog", specifier = ">=24.4" },
     { name = "supabase", specifier = ">=2.10" },
+    { name = "tokenizers", specifier = ">=0.20" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
 ]
 

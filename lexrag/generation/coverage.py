@@ -35,6 +35,7 @@ section article act"""))
 _UNITS = {w: n for n, w in enumerate(re.findall(r"\w+", """one two three four five six seven eight nine ten eleven twelve
 thirteen fourteen fifteen sixteen seventeen eighteen nineteen"""), 1)}
 _TENS = {w: 10 * n for n, w in enumerate(re.findall(r"\w+", "twenty thirty forty fifty sixty seventy eighty ninety"), 2)}
+_SCALE = {"hundred": 100, "thousand": 1000, "lakh": 100_000, "lakhs": 100_000, "crore": 10_000_000, "crores": 10_000_000}
 _WORD = re.compile(r"\d[\d,]*|\bnon[-‐‑–\s]+[^\W\d_]+|[^\W\d_]+")
 # Column names in the First Schedule. They hold both answers, so they must not count as saying either.
 _COLUMN = re.compile(r"(?:Cognizable or non-cognizable|Bailable or non-bailable):")
@@ -57,6 +58,10 @@ def _tokens(text: str) -> list[tuple[str, int, int]]:
         w = m.group()
         if w.startswith("non") and not w.isalpha():
             w = "non" + _WORD.findall(w[3:])[0]                        # "non-bailable" is one word
+        if w in _SCALE and out and out[-1][0].isdigit():               # "five thousand" is 5000, as is "5,000"
+            out[-1] = (str(int(out[-1][0]) * _SCALE[w]), out[-1][1], m.end())
+            tens = None
+            continue
         if w in _TENS:
             tens, w = _TENS[w], str(_TENS[w])
         elif w in _UNITS:

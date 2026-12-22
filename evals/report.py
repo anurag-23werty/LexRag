@@ -85,7 +85,7 @@ def main() -> None:
             ("missed_refusal", "Missed refusal", True), ("faithfulness", "Faithfulness", True),
             ("correctness", "Correctness", True), ("citation_support", "Citation support", True),
             ("cited_gold", "Cited gold provision", True), ("grounded", "Grounded", True),
-            ("recall@5", "Recall@5", True)]))
+            ("nli_any", "Answers with an NLI flag", True), ("recall@5", "Recall@5", True)]))
         parts.append(f"\n**Correctness by question type**\n\n{by_type(full, split, 'correctness')}\n")
 
     OUT.parent.mkdir(parents=True, exist_ok=True)

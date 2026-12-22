@@ -64,6 +64,7 @@ class GroundedAnswer(BaseModel):
     dropped_citations: int = 0           # citations removed because the quote was not found in the source
     markers_inserted: int = 0            # [n] markers the model forgot, placed by quote–sentence alignment
     uncited: list[str] = Field(default_factory=list)     # sentences no quote covers (see generation/coverage.py)
+    unsupported: list[str] = Field(default_factory=list)  # cited sentences the NLI check doesn't find in their sections
     attempts: int = 1                    # generation attempts (regenerated once if no citation verified)
 
 

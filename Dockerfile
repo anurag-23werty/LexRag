@@ -22,6 +22,10 @@ COPY evals ./evals
 RUN uv sync --frozen --no-dev
 RUN /app/.venv/bin/python -c "from flashrank import Ranker; Ranker(model_name='ms-marco-MiniLM-L-12-v2', cache_dir='/app/.cache/flashrank')"
 RUN /app/.venv/bin/python -m lexrag.lawgraph build
+# The NLI check of answers needs ~350 MB and a full CPU, more than Render's free plan: build with
+# --build-arg LEXRAG_NLI=1 and run with LEXRAG_NLI=1 where the server has them (lexrag/generation/nli.py).
+ARG LEXRAG_NLI=0
+RUN if [ "$LEXRAG_NLI" = "1" ]; then /app/.venv/bin/python -m lexrag.generation.nli; fi
 
 FROM python:3.13-slim
 RUN useradd --create-home --uid 1000 app && mkdir -p /app/logs && chown -R app:app /app

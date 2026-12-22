@@ -24,6 +24,10 @@ jobs:
       - run: uv sync --frozen
       - name: lint
         run: uv run ruff check api evals tests lexrag/query lexrag/graph lexrag/generation lexrag/retrieval lexrag/db lexrag/lawgraph lexrag/ingestion/uploads.py
+      - uses: actions/cache@v4
+        with: {path: .cache/nli, key: nli-b80e2b3219194b8685948dedfb73d594ed088732}
+      - name: NLI model (checked against its hash)
+        run: uv run python -m lexrag.generation.nli
       - name: init schema
         run: uv run python -c "from lexrag.db.session import init_db; init_db()"
       - name: tests
