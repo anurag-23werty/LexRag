@@ -19,7 +19,7 @@ from pydantic import ValidationError
 from lexrag.generation.citation_check import insert_missing_markers, label_for_ref, unknown_sections, verify
 from lexrag.generation.coverage import cover
 from lexrag.logger.custom_logger import GLOBAL_LOGGER as log
-from lexrag.model.models import NOT_COVERED, GroundedAnswer, LLMAnswer
+from lexrag.model.models import NOT_COVERED, GroundedAnswer, LLMAnswer, ToCheck
 from lexrag.prompts.prompt_library import PROMPT_REGISTRY
 from lexrag.query.llm_call import is_infra_error
 from lexrag.retrieval.lookup import is_table
@@ -124,8 +124,10 @@ def _call_structured(llm, method: str, payload: dict, stats: GenerationStats, re
 
 
 def generate_grounded(llm, question: str, chunks: list[RetrievedChunk], chat_history: list[BaseMessage] | None = None,
-                      method: str = "json_schema", nli: bool = False) -> tuple[GroundedAnswer, GenerationStats]:
-    """nli: also check that each cited sentence says what its sections say (lexrag/generation/nli.py)."""
+                      method: str = "json_schema", nli: bool = False,
+                      rules: bool = False) -> tuple[GroundedAnswer, GenerationStats]:
+    """Checks that each cited sentence says what its sections say (lexrag/generation/nli.py). nli: the number rule and
+    the model. rules: the number rule only; the sentences it passes go out in answer.to_check for the browser."""
     stats = GenerationStats()
     if not chunks:
         return GroundedAnswer(answerable=False, answer=NOT_COVERED, attempts=0), stats
@@ -152,8 +154,9 @@ def generate_grounded(llm, question: str, chunks: list[RetrievedChunk], chat_his
                                 dropped_citations=check.dropped, markers_inserted=inserted, attempts=attempt)
         if check.citations:
             answer.unsupported = unknown_sections(text, chunks, question)
-            if nli:
-                answer.unsupported += [s for s in _nli_flags(text, chunks) if s not in answer.unsupported]
+            if nli or rules:
+                flags, answer.to_check = _nli_flags(text, chunks, model=nli)
+                answer.unsupported += [s for s in flags if s not in answer.unsupported]
             return answer, stats
         payload["feedback"] = RETRY_FEEDBACK          # nothing verified: regenerate once with feedback
         log.info("no citation verified; regenerating", question=question[:80])
@@ -163,15 +166,20 @@ def generate_grounded(llm, question: str, chunks: list[RetrievedChunk], chat_his
     return answer, stats
 
 
-def _nli_flags(text: str, chunks: list[RetrievedChunk]) -> list[str]:
-    """Never fails an answer: if the model can't run, the answer goes out without this check."""
+def _nli_flags(text: str, chunks: list[RetrievedChunk], model: bool = True) -> tuple[list[str], list[ToCheck]]:
+    """(flagged sentences, sentences left for the browser). Never fails an answer: if the check can't run, the answer
+    goes out without it."""
     try:
         from lexrag.generation import nli
 
-        return [f.sentence for f in nli.check(text, [c.content for c in chunks])[0]]
+        sources = [c.content for c in chunks]
+        if model:
+            return [f.sentence for f in nli.check(text, sources)[0]], []
+        flags, left, _ = nli.screen(text, sources)
+        return [f.sentence for f in flags], [ToCheck(sentence=h, sources=cited, parts=nli.parts(h, len(cited))) for h, cited in left]
     except Exception as e:  # noqa: BLE001
         log.error("NLI check failed", error=f"{type(e).__name__}: {e}"[:200])
-        return []
+        return [], []
 
 
 def generate_legacy(llm, question: str, chunks: list[RetrievedChunk],

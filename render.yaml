@@ -19,8 +19,9 @@ services:
       # `full` adds query planning and CRAG (up to ~6 calls); switch once the end-to-end eval shows it is worth it.
       - key: LEXRAG_DEFAULT_PIPELINE
         value: production
-      # The NLI check of answers needs ~350 MB and a whole CPU; the free plan has 512 MB and a tenth of a CPU (~40 s per
-      # answer). The answer test runs it instead. Set 1 on a bigger server, and build with LEXRAG_NLI=1.
+      # The NLI model needs ~350 MB and a whole CPU; the free plan has 512 MB and a tenth of a CPU (~40 s per answer).
+      # With 0 the server runs the number rule only and the reader's browser runs the model on request. Set 1 on a
+      # bigger server, and build with LEXRAG_NLI=1.
       - key: LEXRAG_NLI
         value: "0"
       - key: GROQ_API_KEY          # LLM provider (free tier)

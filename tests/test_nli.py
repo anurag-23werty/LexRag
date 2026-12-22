@@ -104,6 +104,31 @@ def test_metrics_for_the_answer_test(stub):
     assert nli.metrics("No markers here.", [S303]) == {}
 
 
+def test_screen_needs_no_model_and_lists_what_is_left(stub):
+    text = ("Theft is punishable with imprisonment of up to seven years [1]. "
+            "Whoever commits theft shall be punished with imprisonment of either description [1]. "
+            "A fine alone is enough for theft [1].")
+    flags, left, checked = nli.screen(text, [S303])
+    assert stub == [] and checked == 3                   # the copied sentence counts as checked and needs nothing more
+    assert [f.reason for f in flags] == ["number"]
+    assert left == [("A fine alone is enough for theft.", [1])]
+
+
+def test_a_sentence_citing_two_sections_is_checked_in_parts():
+    h = "Theft is non-bailable, and it may be punished with imprisonment of up to three years; a fine is also possible."
+    assert nli.parts(h, 1) == [h]                         # one section: scored whole
+    assert nli.parts(h, 2) == ["Theft is non-bailable", "it may be punished with imprisonment of up to three years",
+                               "a fine is also possible."]
+    assert nli.parts("Theft is cognizable, and non-bailable [1].", 2) == ["Theft is cognizable, and non-bailable [1]."]
+
+
+def test_the_weakest_part_decides(stub, monkeypatch):
+    monkeypatch.setattr(nli, "entailment", lambda premise, hypothesis: 0.05 if "fine" in hypothesis else 0.9)
+    two = "Theft is non-bailable [1], and it may be punished with a fine alone [2]."
+    flags, _ = nli.check(two, [ROW, S303])
+    assert [f.reason for f in flags] == ["nli"]
+
+
 def test_live_site_needs_the_setting(monkeypatch):
     monkeypatch.delenv("LEXRAG_NLI", raising=False)
     assert not nli.live()
@@ -129,3 +154,10 @@ def test_model_rejects_a_reversed_sentence():
 def test_model_on_the_schedule_row():
     good = "If the value of the stolen property is less than five thousand rupees, theft is bailable."
     assert nli.check(f"{good} [1]", [ROW])[0] == []
+
+
+@needs_model
+def test_model_supports_a_sentence_that_takes_one_half_from_each_section():
+    h = "Theft is non-bailable, and the punishment for theft is imprisonment which may extend to three years."
+    assert nli.support(h, [ROW, S303]) < nli.THRESHOLD          # neither section says the whole sentence
+    assert nli.judge(h, [ROW, S303]) is None                    # but each half is in one of them

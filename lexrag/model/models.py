@@ -55,6 +55,13 @@ class Citation(BaseModel):
     quote: str
 
 
+class ToCheck(BaseModel):
+    """A cited sentence the number rule passed, left for the NLI model (the reader's browser runs it)."""
+    sentence: str                        # without its [n] markers
+    sources: list[int]                   # the [n] it cites
+    parts: list[str]                     # each must be entailed by some window of those sources (nli.parts)
+
+
 class GroundedAnswer(BaseModel):
     answerable: bool
     answer: str
@@ -65,6 +72,7 @@ class GroundedAnswer(BaseModel):
     markers_inserted: int = 0            # [n] markers the model forgot, placed by quote–sentence alignment
     uncited: list[str] = Field(default_factory=list)     # sentences no quote covers (see generation/coverage.py)
     unsupported: list[str] = Field(default_factory=list)  # cited sentences the NLI check doesn't find in their sections
+    to_check: list[ToCheck] = Field(default_factory=list)  # sentences for the browser's NLI check (empty if the server ran it)
     attempts: int = 1                    # generation attempts (regenerated once if no citation verified)
 
 

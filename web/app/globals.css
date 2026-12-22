@@ -82,6 +82,8 @@ select, input[type="search"], input:not([type]) { background: var(--white); bord
 .verdict { margin-top: 1rem; }
 .unquoted { text-decoration: underline dotted var(--red); text-decoration-thickness: 2px; text-underline-offset: 0.22em; }
 .warn { border-left: 4px solid var(--red); padding-left: 0.75rem; color: var(--red); }
+.model-check { margin-top: 1rem; }
+.model-check .aside { margin: 0.35rem 0 0; max-width: 60ch; }
 .quotes { margin-top: 1.75rem; }
 .quotes h3 { font: 600 1rem/1.4 var(--ui); margin-bottom: 0.5rem; }
 .quotes li { padding: 0.5rem 0; }
@@ -263,6 +265,6 @@ select, input[type="search"], input:not([type]) { background: var(--white); bord
   .ladder th, .ladder td { padding-left: 0.75rem; }
 }
 @media print {
-  .top, .composer, .feedback, .contents { display: none; }
+  .top, .composer, .feedback, .contents, .model-check { display: none; }
   .ask, .reader { display: block; }
 }

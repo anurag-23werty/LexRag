@@ -15,7 +15,8 @@ export interface Answer {
   grounded: boolean;
   dropped_citations: number;
   uncited?: string[]; // absent in answers saved before December 2026
-  unsupported?: string[]; // cited sentences the NLI check didn't find in their sections; only when the server runs it
+  unsupported?: string[]; // cited sentences the number rule or the NLI model didn't find in their sections
+  to_check?: { sentence: string; sources: number[]; parts?: string[] }[]; // left for the NLI model, which the browser runs on request
 }
 export interface Source {
   n: number;

@@ -8,7 +8,7 @@
 | `testset/seed.jsonl` | hand-picked, refs verified against the corpus | high |
 | `testset/synthetic.jsonl` | LLM, from corpus provisions (`build_synthetic.py`) | low until reviewed (`review_cli.py`) |
 | `testset/heldout.jsonl` | written after every setting was chosen; refs checked against the act text | scored once per pipeline |
-| `testset/nli_sentences.jsonl` | 129 answer sentences with the sections they cite, labelled supported or not | tests the NLI check |
+| `testset/nli_sentences.jsonl` | 130 answer sentences with the sections they cite, labelled supported or not | tests the NLI check |
 
 Every item: `qid`, `qtype` (factual · multi_hop · comparison · unanswerable · conversational), `question`,
 `reference_answer` (null for unanswerable), `relevant_refs` (citation keys from `testset/refs_catalog.csv`;
@@ -34,7 +34,7 @@ uv run python -m evals.run --mode full --split dev --pipelines baseline,step0_gr
 uv run python -m evals.report                             # markdown tables → evals/results/latest.md
 uv run python -m evals.judges.calibrate label --n 30      # label 30 answers yourself (cited sections shown)
 uv run python -m evals.judges.calibrate report            # Cohen's κ: you vs the judge, and you vs the NLI check
-uv run python -m evals.nli_check                          # NLI check on the 129 labelled sentences, about 15 s
+uv run python -m evals.nli_check                          # NLI check on the 130 labelled sentences, about 15 s
 uv run python -m evals.attacks                            # 8 prompt-injection attacks on the real model
 ```
 

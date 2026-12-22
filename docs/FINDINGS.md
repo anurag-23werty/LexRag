@@ -39,6 +39,16 @@ Notes from building and testing LexRAG before the switch to Cohere reranking.
   cited section) caught 15 of 17 changed numbers with no false alarms; NLI models are weak on numbers. The model caught
   reworded claims the rule can't see. Neither caught most subtle misreadings, such as "a right to be present" becoming
   "must be present": 5 of 13 real mistakes.
+- **A right sentence can be in no single section.** The first browser check on a live answer flagged "criminal breach
+  of trust by a public servant is non-bailable, and the punishment is imprisonment for life or up to ten years": the bail
+  status is in the First Schedule and the punishment in BNS 316, and NLI scores one section at a time (0.09). Split at
+  ", and", each half scored 0.97. Splitting sentences that cite two or more sections took the labelled set from 35 to 37
+  of 64 caught at the same 1 false alarm, because a wrong half no longer hides behind a right one; splitting every
+  sentence caught 39 but doubled the false alarms. The sentence was added to the labelled set (now 130).
+- **The browser runs the same check.** Through onnxruntime-web and tokenizers.js the token ids matched the server's
+  exactly and scores differed by a median of 0.005 (int8 kernels in WebAssembly round differently). On the 129 sentences,
+  the browser caught 36 of 64 with 2 false alarms against the server's 35 and 1; the two it disagreed on scored 0.20
+  and 0.21.
 - **Testing found a bug in the number reader.** "five thousand rupees" was read as 5 and "thousand", so it never matched
   "5,000" and a correct sentence about theft was flagged. Scale words are now read as numbers, which also helps the
   check for sentences without a quote.

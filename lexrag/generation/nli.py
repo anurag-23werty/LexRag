@@ -11,12 +11,14 @@ Two tests, either one flags a sentence:
    MNLI, FEVER, ANLI and LingNLI (MIT licence, 87 MB as int8 ONNX), chosen over a 3-class xsmall model, DeBERTa-v3-base
    and Vectara's HHEM-2.1 by testing all four on 129 labelled sentences from LexRAG's own answers (docs/FINDINGS.md).
 
-On sentences it wasn't tuned on, both tests together caught 56% of wrong sentences and wrongly flagged 3.5% of right
-ones. Changed numbers are caught almost always; subtle legal misreadings ("a right to be present" becoming "must be
+On sentences it wasn't tuned on, both tests together caught 58% of wrong sentences and wrongly flagged 5% of right
+ones (130 labelled sentences, evals/nli_check.py). Changed numbers are caught almost always; subtle legal misreadings ("a right to be present" becoming "must be
 present") mostly are not. So a flag means "read the section", and no flag does not mean "verified".
 
 It needs about 350 MB of memory and 80 ms per window on one CPU, about 1 s per answer. On a tenth of a CPU (Render's
-free plan) that is about 40 s, so the live site runs it only when LEXRAG_NLI=1. The answer test always runs it.
+free plan) that is about 40 s, so the live site runs the model only when LEXRAG_NLI=1. Otherwise it runs the number
+rule (no model, about a millisecond) and sends the sentences left over to the reader's browser, which can run the same
+pinned model with onnxruntime-web (web/lib/nli.worker.ts). The answer test always runs both.
 """
 from __future__ import annotations
 
@@ -115,6 +117,30 @@ def support(hypothesis: str, premises: list[str]) -> float:
     return max((entailment(w, hypothesis) for p in premises for w in windows(p)), default=0.0)
 
 
+_CLAUSE = re.compile(r"\s*;\s*|,\s+and\s+")
+
+
+def parts(hypothesis: str, n_premises: int) -> list[str]:
+    """What must each be supported. A sentence citing two sections often takes one half from each ("non-bailable [1],
+    and punishable with ten years [2]"), and neither section alone entails the whole, so it is split at "; " and
+    ", and ". Pieces under five words stay with the one before. Splitting every sentence caught more on the labelled
+    set but doubled the false alarms, so one-section sentences are scored whole."""
+    if n_premises < 2:
+        return [hypothesis]
+    out: list[str] = []
+    for p in _CLAUSE.split(hypothesis):
+        if out and len(p.split()) < 5:
+            out[-1] += ", and " + p
+        elif p:
+            out.append(p)
+    return out or [hypothesis]
+
+
+def score(hypothesis: str, premises: list[str]) -> float:
+    """The weakest part's support (see parts)."""
+    return min(support(p, premises) for p in parts(hypothesis, len(premises)))
+
+
 # Numbers that name something rather than claim something: "sections 249 or 250", "the Sanhita, 2023"
 _NAMED = re.compile(r"\b(?:sub-)?(?:sections?|articles?|clauses?|schedules?)\s+((?:\d+[A-Z]*(?:\(\w+\))*(?:\s*(?:,|and|or|to)\s*)?)+)",
                     re.IGNORECASE)
@@ -135,10 +161,10 @@ def clean(sentence: str) -> str:
     return re.sub(r"\s*\[[\d, ]+\]", "", _LIST_MARK.sub("", sentence)).replace("**", "").strip()
 
 
-def check(answer: str, sources: list[str]) -> tuple[list[Flag], int]:
-    """(flagged sentences, sentences checked). sources[n-1] is the text of source [n]. Sentences without a marker are
-    left to the coverage check, which already marks them."""
-    flags, checked = [], 0
+def claims(answer: str, sources: list[str]) -> list[tuple[str, list[int]]]:
+    """(sentence without its markers, source numbers it cites) for each cited sentence that claims something.
+    sources[n-1] is the text of source [n]. Sentences without a marker are left to the coverage check."""
+    out = []
     for m in SENTENCE.finditer(answer):
         sentence = m.group()
         cited = [n for n in markers_in(sentence) if 1 <= n <= len(sources)]
@@ -146,20 +172,44 @@ def check(answer: str, sources: list[str]) -> tuple[list[Flag], int]:
         words, facts, _ = _claims(hypothesis)
         if not cited or hypothesis.endswith(":") or _NOT_A_CLAIM.search(hypothesis) or (len(words) < MIN_WORDS and not facts):
             continue
-        checked += 1
-        if flag := judge(hypothesis, [sources[n - 1] for n in cited]):
-            flags.append(flag)
+        out.append((hypothesis, cited))
+    return out
+
+
+def screen(answer: str, sources: list[str]) -> tuple[list[Flag], list[tuple[str, list[int]]], int]:
+    """The checks that need no model: (sentences the number rule flags, sentences left for the model, sentences
+    checked). The live site runs this on every answer and lets the reader's browser run the model on the rest."""
+    flags, left = [], []
+    found = claims(answer, sources)
+    for hypothesis, cited in found:
+        premises = [sources[n - 1] for n in cited]
+        if any(quote_found(hypothesis, p) for p in premises):      # copied word for word: nothing to infer
+            continue
+        if missing := missing_facts(hypothesis, premises):
+            flags.append(Flag(hypothesis, "number", missing=tuple(sorted(missing))))
+        else:
+            left.append((hypothesis, cited))
+    return flags, left, len(found)
+
+
+def check(answer: str, sources: list[str]) -> tuple[list[Flag], int]:
+    """(flagged sentences, sentences checked): the number rule, then the model on what it passes."""
+    flags, left, checked = screen(answer, sources)
+    for hypothesis, cited in left:
+        s = score(hypothesis, [sources[n - 1] for n in cited])
+        if s < THRESHOLD:
+            flags.append(Flag(hypothesis, "nli", round(s, 3)))
     return flags, checked
 
 
 def judge(hypothesis: str, premises: list[str], threshold: float = THRESHOLD) -> Flag | None:
     """One sentence against the sections it cites. None = supported."""
-    if any(quote_found(hypothesis, p) for p in premises):      # copied word for word: nothing to infer
+    if any(quote_found(hypothesis, p) for p in premises):
         return None
     if missing := missing_facts(hypothesis, premises):
         return Flag(hypothesis, "number", missing=tuple(sorted(missing)))
-    score = support(hypothesis, premises)
-    return Flag(hypothesis, "nli", round(score, 3)) if score < threshold else None
+    s = score(hypothesis, premises)
+    return Flag(hypothesis, "nli", round(s, 3)) if s < threshold else None
 
 
 def metrics(answer: str, sources: list[str]) -> dict[str, float]:

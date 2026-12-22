@@ -102,3 +102,22 @@ def test_sections_named_in_a_source_or_the_question_are_fine():
     obeyed = answer("Theft is in section 303 [1]; see also section 187 and article 21 [1].", (1, "may extend to three years"))
     ans, _ = generate_grounded(Obedient(obeyed), "Does article 21 apply?", [chunk(1, text, "bns/section-303")])
     assert ans.unsupported == []
+
+
+def test_live_site_runs_the_number_rule_and_leaves_the_rest_to_the_browser(monkeypatch):
+    from lexrag.generation import nli
+
+    def no_model(*_):
+        raise AssertionError("the model must not run on the server without LEXRAG_NLI=1")
+    monkeypatch.setattr(nli, "entailment", no_model)
+    obeyed = answer("Theft may be punished with imprisonment of up to seven years [1]. Theft may also be punished "
+                    "with a fine alone [1].", (1, "may extend to three years"))
+    ans, _ = generate_grounded(Obedient(obeyed), "Theft?", [chunk(1, THEFT, "bns/section-303")], rules=True)
+    assert ans.unsupported == ["Theft may be punished with imprisonment of up to seven years."]
+    assert [(c.sentence, c.sources) for c in ans.to_check] == [("Theft may also be punished with a fine alone.", [1])]
+
+
+def test_without_rules_nothing_is_left_for_the_browser():
+    obeyed = answer("Theft may also be punished with a fine alone [1].", (1, "may extend to three years"))
+    ans, _ = generate_grounded(Obedient(obeyed), "Theft?", [chunk(1, THEFT, "bns/section-303")])
+    assert ans.to_check == []

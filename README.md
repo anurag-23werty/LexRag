@@ -46,14 +46,22 @@ to you always comes from the database, so the model can't invent one.
 A real quote can still sit next to a sentence that misreads it. So each cited sentence is also checked against the
 sections it cites, in two ways: every number and term like "bailable" in it must appear there, and an NLI model
 ([DeBERTa-v3-xsmall](https://huggingface.co/MoritzLaurer/DeBERTa-v3-xsmall-mnli-fever-anli-ling-binary), 87 MB) must
-find the sentence follows from them. On 129 labelled sentences it caught 56% of the wrong ones and flagged 3.5% of the
-right ones, measured on halves it wasn't tuned on. It catches changed numbers almost always and subtle misreadings
+find the sentence follows from them. A sentence citing two sections is split at "and" or ";", and each part must follow
+from one of them: a sentence that takes the bail status from the First Schedule and the punishment from the section
+is in neither on its own. On 130 labelled sentences it caught 58% of the wrong ones and flagged 5% of the right ones,
+measured on halves it wasn't tuned on (37 of 64 and 1 of 66 at the setting the site uses). It catches changed numbers almost always and subtle misreadings
 rarely, so a flag means "read the section" and no flag doesn't mean "verified". It beat a 3-class model,
 DeBERTa-v3-base and Vectara's HHEM-2.1, which are built for this but scored lower here. On 25 real answers it flagged
 7; reading them, 5 were real problems, mostly a sentence citing a section that doesn't say it.
 
-It needs about 350 MB and one CPU, about 1 s per answer. Render's free plan has 512 MB and a tenth of a CPU, where it
-would add 40 s, so there it runs in the answer test only. `LEXRAG_NLI=1` turns it on for a bigger server.
+The model needs about 350 MB and one CPU, about 1 s per answer. Render's free plan has 512 MB and a tenth of a CPU,
+where it would add 40 s. So the live server runs only the number rule, on every answer, and a "Check with a model"
+button under the answer runs the same model in the reader's browser with
+[onnxruntime-web](https://onnxruntime.ai/docs/tutorials/web/). The server sends the sentences the rule passed; the
+browser downloads the model from Hugging Face at a pinned revision (96 MB, once, then cached), checks its SHA-256, and
+reads each sentence against its sections in a background thread. A second check takes about 2 s. On the labelled
+sentences the browser and the server disagreed on 2 of 129, both scored within 0.01 of the threshold: int8 maths in
+WebAssembly rounds a little differently. `LEXRAG_NLI=1` runs the model on the server instead, for a bigger machine.
 
 ### The law graph
 

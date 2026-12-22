@@ -2,6 +2,7 @@
 import { Fragment, useState, type FormEvent, type ReactNode } from "react";
 import { postJSON } from "@/lib/api";
 import { shortCite } from "@/lib/acts";
+import { checkInBrowser, type Progress } from "@/lib/nli";
 import type { AnswerEvent, Citation } from "@/lib/types";
 
 type Open = (data: AnswerEvent, c: Citation, from: HTMLElement) => void;
@@ -126,13 +127,75 @@ function Feedback({ id }: { id: number }) {
   );
 }
 
-export function AnswerView({ data, open }: { data: AnswerEvent; open: Open }) {
+const MB = (n: number) => Math.round(n / 1e6);
+
+/** Runs the NLI model in the browser on the sentences the server left for it (the live server is too small to). */
+function ModelCheck({ data, onFlags }: { data: AnswerEvent; onFlags: (s: string[]) => void }) {
+  const [state, setState] = useState<"idle" | "running" | "done" | "failed">("idle");
+  const [progress, setProgress] = useState<Progress | null>(null);
+  const [result, setResult] = useState<string[]>([]);
+  const [error, setError] = useState("");
+  const n = data.answer.to_check?.length ?? 0;
+  if (!n || !data.sources.length) return null;
+  const run = async () => {
+    setState("running");
+    setProgress(null);
+    try {
+      const flagged = await checkInBrowser(data, setProgress);
+      setResult(flagged);
+      onFlags(flagged);
+      setState("done");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setState("failed");
+    }
+  };
+  const many = n > 1;
+  return (
+    <div className="model-check" aria-live="polite">
+      {(state === "idle" || state === "failed") && (
+        <>
+          <button type="button" className="second" onClick={run}>
+            {state === "failed" ? "Try the check again" : `Check ${many ? `the ${n} cited sentences` : "the cited sentence"} with a model`}
+          </button>
+          <p className="aside">
+            {state === "failed"
+              ? `The check did not run: ${error}`
+              : "A small language model in your browser reads each sentence against the sections it cites. The first check downloads 96 MB; later ones reuse it."}
+          </p>
+        </>
+      )}
+      {state === "running" && (
+        <p className="aside">
+          {!progress
+            ? "Starting the model…"
+            : progress.step === "download"
+              ? `Downloading the model: ${MB(progress.done)} of ${MB(progress.total)} MB`
+              : `Checking: ${progress.done} of ${progress.total} passages read`}
+        </p>
+      )}
+      {state === "done" && (
+        <p className="aside">
+          {result.length
+            ? `The model did not find ${result.length > 1 ? `${result.length} of the sentences` : "one sentence"} in the sections ${result.length > 1 ? "they cite" : "it cites"}, now underlined.`
+            : `The model found ${many ? "each sentence" : "the sentence"} in the sections cited. It misses about half of wrong sentences, so read the sections for anything that matters.`}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function AnswerView({ data: original, open }: { data: AnswerEvent; open: Open }) {
+  const [extra, setExtra] = useState<string[]>([]);
+  const unsupported = [...(original.answer.unsupported ?? []), ...extra];
+  const data = extra.length ? { ...original, answer: { ...original.answer, unsupported } } : original;
   const v = verdict(data);
   const { citations } = data.answer;
   return (
     <>
       <Prose data={data} open={open} />
       {v && <p className="verdict warn">{v}</p>}
+      <ModelCheck data={original} onFlags={setExtra} />
       {citations.length > 0 && (
         <section className="quotes">
           <h3>{data.answer.grounded ? "Quoted from, and checked against the source" : "Quoted from"}</h3>
