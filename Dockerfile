@@ -28,6 +28,8 @@ ARG LEXRAG_NLI=0
 RUN if [ "$LEXRAG_NLI" = "1" ]; then /app/.venv/bin/python -m lexrag.generation.nli; fi
 
 FROM python:3.13-slim
+# Install Debian's security fixes: the base image can lag behind them (the ECR scan found glibc, perl, util-linux).
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
 RUN useradd --create-home --uid 1000 app && mkdir -p /app/logs && chown -R app:app /app
 WORKDIR /app
 COPY --from=builder --chown=app:app /app /app
