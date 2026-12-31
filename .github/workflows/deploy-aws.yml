@@ -1,0 +1,112 @@
+name: deploy-aws
+# After ci passes on a push to main: build the arm64 image, push it to ECR, roll the ECS service onto it,
+# then check that CloudFront serves the new version. AWS access is a short-lived role via GitHub OIDC (no stored keys).
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency: {group: deploy-aws, cancel-in-progress: false}
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: ap-southeast-2
+  ECR_REPO: lexrag
+  CLUSTER: lexrag
+  SERVICE: lexrag-api
+  FAMILY: lexrag-api
+
+jobs:
+  deploy:
+    # Skipped until the role variable is set. Only pushes to this repo's main deploy, never a fork's pull request.
+    if: >-
+      vars.AWS_DEPLOY_ROLE_ARN != '' && (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: "${{ env.SHA }}"}
+
+      - id: tag
+        run: echo "tag=${SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # Tags are immutable in ECR, so a re-run for the same commit reuses the image instead of failing.
+      - id: exists
+        env: {TAG: "${{ steps.tag.outputs.tag }}"}
+        run: |
+          if aws ecr describe-images --repository-name "$ECR_REPO" --image-ids imageTag="$TAG" >/dev/null 2>&1; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: docker/setup-buildx-action@v3
+        if: steps.exists.outputs.found == 'false'
+
+      - uses: docker/build-push-action@v6
+        if: steps.exists.outputs.found == 'false'
+        with:
+          context: .
+          platforms: linux/arm64
+          push: true
+          provenance: false
+          tags: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPO }}:${{ steps.tag.outputs.tag }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Copy the live task definition and change only the image and GIT_SHA, so settings made in AWS are kept.
+      - name: register task definition
+        id: td
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          IMAGE: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPO }}:${{ steps.tag.outputs.tag }}
+        run: |
+          aws ecs describe-task-definition --task-definition "$FAMILY" --query taskDefinition > current.json
+          jq --arg img "$IMAGE" --arg tag "$TAG" '
+            del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities, .registeredAt, .registeredBy)
+            | .containerDefinitions |= map(if .name == "api" then
+                .image = $img | .environment |= map(if .name == "GIT_SHA" then .value = $tag else . end)
+              else . end)' current.json > next.json
+          arn=$(aws ecs register-task-definition --cli-input-json file://next.json --query taskDefinition.taskDefinitionArn --output text)
+          echo "arn=$arn" >> "$GITHUB_OUTPUT"
+          echo "registered $arn"
+
+      - name: roll the service
+        env: {ARN: "${{ steps.td.outputs.arn }}"}
+        run: |
+          aws ecs update-service --cluster "$CLUSTER" --service "$SERVICE" --task-definition "$ARN" >/dev/null
+          aws ecs wait services-stable --cluster "$CLUSTER" --services "$SERVICE"
+          # The circuit breaker rolls back a failed deploy and the service is "stable" again on the old revision.
+          now=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" --query 'services[0].taskDefinition' --output text)
+          if [ "$now" != "$ARN" ]; then echo "::error::rolled back to $now"; exit 1; fi
+
+      - name: live check
+        if: vars.LEXRAG_URL != ''
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          URL: ${{ vars.LEXRAG_URL }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            body=$(curl -fsS "$URL/api/health" || true)
+            echo "$body"
+            if echo "$body" | jq -e --arg t "$TAG" '.status == "ok" and .version == $t' >/dev/null 2>&1; then exit 0; fi
+            sleep 10
+          done
+          echo "::error::$URL is not serving $TAG"; exit 1
