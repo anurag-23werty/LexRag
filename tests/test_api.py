@@ -127,6 +127,32 @@ def test_startup_key_check(monkeypatch, status, answers):
     provider_status.reset()
 
 
+def test_a_pasted_key_with_trailing_spaces_works_and_never_reaches_the_log(monkeypatch):
+    """A key typed into a secret store with spaces after it once broke every answer and leaked into the log."""
+    import httpx
+    import structlog
+
+    from api import provider_status
+
+    provider_status.reset()
+    for key in ("CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"):
+        monkeypatch.setenv(key, "test")
+    monkeypatch.setenv("GROQ_API_KEY", "gsk_secret123  \n")
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    sent = {}
+    monkeypatch.setattr("httpx.get", lambda url, headers, **k: sent.update(headers) or httpx.Response(200))
+    provider_status.check_key()
+    assert sent["Authorization"] == "Bearer gsk_secret123"
+
+    def bad_header(url, headers, **k):
+        raise httpx.LocalProtocolError(f"Illegal header value {headers['Authorization']!r}")
+    monkeypatch.setattr("httpx.get", bad_header)
+    with structlog.testing.capture_logs() as logs:
+        provider_status.check_key()
+    assert logs and "gsk_secret123" not in repr(logs)
+    provider_status.reset()
+
+
 def test_repeated_first_question_is_served_from_cache(client, monkeypatch):
     monkeypatch.setenv("LEXRAG_ANSWER_CACHE", "1")
     q = f"punishment for murder? {uuid.uuid4().hex[:8]}"          # unique: the cache lives in Postgres

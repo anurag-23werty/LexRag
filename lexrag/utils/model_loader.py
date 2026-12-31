@@ -30,7 +30,7 @@ class ApiKeyManager:
 
         for key in self.REQUIRED_KEYS + self.LLM_KEYS:
             if not self.api_keys.get(key):
-                env_val = os.getenv(key)
+                env_val = (os.getenv(key) or "").strip()  # a pasted key often ends in spaces or a newline
                 if env_val:
                     self.api_keys[key] = env_val
                     log.info(f"Loaded {key} from individual env var")

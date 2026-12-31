@@ -72,7 +72,8 @@ def check_key() -> None:
         name, url = KEY_CHECKS[keys.default_llm_provider()]
         r = httpx.get(url, headers={"Authorization": f"Bearer {keys.get(name)}"}, timeout=10)
     except Exception as e:  # noqa: BLE001 — the check must never stop the server
-        log.warning("model provider key could not be checked", error=f"{type(e).__name__}: {e}"[:200])
+        # Only the error's type: some messages (httpx's illegal-header error) repeat the request headers, key included.
+        log.warning("model provider key could not be checked", error=type(e).__name__)
         return
     if r.status_code in (401, 403):
         _set("failing", "key")
