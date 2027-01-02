@@ -7,6 +7,10 @@ quote is checked against the act before you see it, and if the acts don't cover 
 **Try it: [lexrag-kn8r.onrender.com](https://lexrag-kn8r.onrender.com/)** (on free hosting, so the first visit after a
 quiet spell takes about a minute to wake up)
 
+It also runs on AWS, behind CloudFront on ECS Fargate, and deploys itself from GitHub with no stored AWS keys. See
+[Running on AWS](#running-on-aws). The AWS copy is switched off between demos to save credits, and the Render link is
+always on.
+
 ![Asking for the punishment for theft, then a follow-up about a second offence. Each answer opens Section 303 of the BNS with the quoted words highlighted.](docs/figures/demo.gif)
 
 | | |
@@ -96,6 +100,76 @@ when nothing is relevant (corrective RAG). It uses the local reranker.
 
 ![The browser talks to FastAPI on Render, which uses Neon Postgres, Cloudflare, Cohere and Groq.](docs/figures/system.svg)
 
+## Running on AWS
+
+The same Docker image runs on AWS in `ap-southeast-2` (Sydney). The account belongs to an AWS Organization that only
+allows that region. Readers reach it through CloudFront. Every push to `main` that passes the tests is built for ARM,
+rolled out, and checked live, with no manual steps.
+
+![LexRAG on AWS: readers reach CloudFront, then an Application Load Balancer, then one Fargate task, which uses Neon, Groq, Cohere and Cloudflare. GitHub Actions signs in through OIDC to a deploy role that pushes to ECR and updates the service. Parameter Store supplies the keys, CloudWatch keeps logs and raises alarms, and SNS sends them by email.](docs/figures/aws.png)
+
+### What each AWS service does here
+
+| Service | Its job in LexRAG | How it is set up |
+|---|---|---|
+| **CloudFront** | The public HTTPS address. It serves the site and passes `/api/*` to the load balancer. | Caching is off for the API, so answers stream as Server-Sent Events and are never stored at the edge. The viewer's headers, sign-in token included, are forwarded. `/_next/static/*` is cached and compressed. HTTP/2 and HTTP/3, with a 60 s origin timeout. |
+| **Application Load Balancer** | Spreads requests over the containers and checks their health. | Its security group accepts only CloudFront's managed prefix list, so it can't be reached directly. Idle timeout 120 s, longer than the slowest answer. Health check on `/api/health`. |
+| **ECS on Fargate** | Runs the FastAPI + LangGraph container without servers to manage. | ARM64 (Graviton), 0.5 vCPU and 1 GB, one task. The law graph is built into the image. A deployment circuit breaker rolls a bad release back to the last good revision. |
+| **ECR** | Stores the images. | Each image is tagged with its commit. Tags can't be overwritten, every push is scanned for known vulnerabilities, and only the last 5 images are kept. |
+| **Systems Manager Parameter Store** | Holds the API keys and the database URL. | 7 SecureString values under `/lexrag/`, given to the container as environment variables when it starts. They never appear in the image or in GitHub. |
+| **IAM and STS** | Who may do what. | The task's execution role can read only `/lexrag/*`. GitHub Actions gets a short-lived session through OIDC. Its deploy role works only for this repo's `main` branch and can only push the `lexrag` image and update the `lexrag-api` service. |
+| **VPC security groups** | Network rules. | The load balancer only accepts CloudFront. The container only accepts the load balancer, on port 8000. |
+| **CloudWatch Logs** | The container's structured logs. | Kept 7 days. Keys are never logged: they are trimmed when loaded, and only error types are recorded. |
+| **CloudWatch alarms + SNS** | Tells me when something breaks. | Five alarms send an email when they fire and when they clear, described below. |
+
+### How a release goes out
+
+[.github/workflows/deploy-aws.yml](.github/workflows/deploy-aws.yml) starts when `ci` passes on a push to `main`. It
+can also be started by hand.
+
+1. It signs in to AWS through OIDC. GitHub stores only the role's ARN, never an access key. Pull requests from forks
+   can't trigger it.
+2. It builds the image on GitHub's ARM runner, so the build is native with no emulation, then pushes
+   `lexrag:<commit>` to ECR. If that commit's image already exists, re-running the workflow reuses it.
+3. It copies the live task definition and changes only the image and `GIT_SHA`, so settings made in AWS are kept.
+   Then it registers a new revision.
+4. It updates the service and waits for the rollout. ECS starts the new container and waits for it to pass its
+   health check before stopping the old one, so the site stays up during a release.
+5. It fails the run if the circuit breaker rolled back. ECS calls a rolled-back service "stable" too, so that state
+   is checked separately.
+6. It reads `/api/health` through CloudFront and checks that it reports the new commit.
+
+### Alarms
+
+| Alarm | Fires when |
+|---|---|
+| `lexrag-site-down` | no healthy container behind the load balancer for 3 minutes |
+| `lexrag-app-5xx` | the app returns 5 or more server errors in 5 minutes |
+| `lexrag-lb-5xx` | the load balancer itself returns 5 or more 502/503/504 errors in 5 minutes |
+| `lexrag-slow` | the slowest 10% of requests take over 5 s to start answering, for 15 minutes |
+| `lexrag-memory-high` | the container stays above 85% of its memory for 15 minutes (it uses about 25%) |
+
+### Cost
+
+The running setup used **$1.61 of credits a day**, measured over a full day. That is about $48 a month: mostly the load
+balancer, the Fargate task and the public IPv4 addresses. New accounts get up to $200 in credits, so this runs for
+about four months. After that it would cost more than Render's free plan, which is why the AWS copy is paused when
+it isn't being shown.
+
+### What a production version adds
+
+The build above is the lean version of a fuller design, which comes to about $125 a month. The fuller design adds:
+- **WAF** on CloudFront, for rate limits and to block known bad bots.
+- **Private subnets with a NAT gateway**, so no task has a public IP.
+- **RDS PostgreSQL with pgvector** in place of Neon.
+- **Uploads through S3 and SQS** to a separate indexer service, so indexing a document never slows an answer.
+- **Auto scaling from 1 to 4 tasks**, with 1 vCPU and 2 GB each, which is enough to run the NLI check on the server.
+- **Infrastructure as code** (Terraform or CDK) and a custom domain through Route 53 and ACM.
+
+The design and its costs are in [docs/aws/AWS_DESIGN.md](docs/aws/AWS_DESIGN.md). The files used to set up the
+running version are in [deploy/aws/](deploy/aws/): the task definition, the CloudFront config, the IAM policies and
+the alarm script.
+
 ## Results
 
 ![Recall@5: plain vector search 60.9, one passage per section 67.4, keyword search 72.1, MiniLM reranker 89.9, long questions split up 92.4, Cohere reranker 95.7.](docs/figures/recall.svg)
@@ -167,6 +241,16 @@ The full tables are in [evals/results/latest.md](evals/results/latest.md).
   slip through. In 181 real quotes, the word-for-word rule rejected four, and all four had silently left out words.
 - **Plan for outages.** If the embedding service fails, search falls back to keywords. If Groq limits requests, a second
   model answers.
+- **A pasted key broke every answer on AWS.** It ended in four spaces, so each call to the model failed with an illegal
+  header. That error message repeated the header, so the whole key went into the logs. I replaced the key. Keys are
+  now trimmed when they're loaded, and only the error's type is logged, with a test for both.
+- **A rollback still counts as "stable".** When ECS's circuit breaker rolls back a failed release, the service settles
+  on the old revision and waiting for it succeeds. The deploy now checks which revision is running and what version
+  the live site reports.
+- **Read the audit log, not the guess.** GitHub's OIDC sign-in was refused although the trust policy looked right.
+  CloudTrail showed that GitHub now names the repo with fixed owner and repo IDs
+  (`anurag-23werty@218765405/LexRag@1466514305`). Matching on those is also safer, because a repo recreated under
+  the same name gets different IDs.
 
 More detail: [docs/FINDINGS.md](docs/FINDINGS.md).
 
@@ -299,7 +383,8 @@ uv run python -m evals.run --mode full --split dev             # end to end with
 uv run python -m evals.report                                  # → evals/results/latest.md
 ```
 
-To put it online, follow [docs/DEPLOY.md](docs/DEPLOY.md).
+To put it online, follow [docs/DEPLOY.md](docs/DEPLOY.md) for Render, or see [Running on AWS](#running-on-aws) and
+[deploy/aws/](deploy/aws/) for AWS.
 
 ## Layout
 
@@ -329,8 +414,10 @@ api/                  FastAPI app: chat (SSE), uploads, documents, feedback, eva
 web/                  website: Next.js + TypeScript, exported as static files that FastAPI serves
 evals/                test set, metrics, LLM judge + calibration, runner, report, CI gate (see evals/README.md)
 scripts/cleanup_uploads.py   delete uploads older than 24 h by hand (the API does it hourly)
-Dockerfile · render.yaml · .github/workflows/   image, Render blueprint, CI
-docs/                 roadmap, deployment guide, figures
+scripts/aws_diagram.py       draw docs/figures/aws.png (the AWS diagram)
+Dockerfile · render.yaml · .github/workflows/   image, Render blueprint, CI, AWS deploy (deploy-aws.yml)
+deploy/aws/           task definition, CloudFront config, IAM trust and permission policies, alarm script
+docs/                 roadmap, deployment guide, figures, AWS design (docs/aws/)
 tests/                pytest suite
 ```
 
