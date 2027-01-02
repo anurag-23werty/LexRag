@@ -33,13 +33,13 @@ jobs:
     env:
       SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: {ref: "${{ env.SHA }}"}
 
       - id: tag
         run: echo "tag=${SHA::7}" >> "$GITHUB_OUTPUT"
 
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -103,6 +103,7 @@ jobs:
           TAG: ${{ steps.tag.outputs.tag }}
           URL: ${{ vars.LEXRAG_URL }}
         run: |
+          URL=$(printf %s "$URL" | tr -d '[:space:]'); URL=${URL%/}   # a pasted variable can end in a newline or a slash
           for i in 1 2 3 4 5 6; do
             body=$(curl -fsS "$URL/api/health" || true)
             echo "$body"
